@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Developer guide for the MangroScan inference API.">
+  <title>MangroScan API Guide</title>
+  <style>
+    :root {
+      --ink: #14271f;
+      --muted: #627168;
+      --paper: #f6f7f1;
+      --surface: #ffffff;
+      --line: #dce4dc;
+      --green: #176b4d;
+      --green-dark: #0d4f38;
+      --lime: #c9f270;
+      --amber: #f2b84b;
+      --navy: #10271e;
+      --code: #10221b;
+      --shadow: 0 18px 55px rgba(17, 57, 41, .10);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 26px; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 90% 0%, rgba(201, 242, 112, .20), transparent 28rem),
+        var(--paper);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.65;
+    }
+
+    a { color: var(--green); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--green-dark); }
+    code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+    code:not(pre code) {
+      padding: .12rem .38rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #edf2ec;
+      font-size: .9em;
+    }
+
+    .skip-link {
+      position: fixed;
+      z-index: 99;
+      top: 10px;
+      left: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      color: white;
+      background: var(--green-dark);
+      transform: translateY(-150%);
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 68px;
+      padding: 0 4vw;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+      color: #f5fff8;
+      background: var(--navy);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 760; letter-spacing: -.02em; }
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 11px;
+      color: var(--navy);
+      background: var(--lime);
+      font-weight: 900;
+    }
+    .toplinks { display: flex; align-items: center; gap: 8px; }
+    .toplinks a {
+      padding: 7px 11px;
+      border-radius: 8px;
+      color: #d9ede2;
+      font-size: .9rem;
+      text-decoration: none;
+    }
+    .toplinks a:hover { color: white; background: rgba(255, 255, 255, .09); }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 78px max(5vw, 28px) 82px;
+      color: #effbf2;
+      background: var(--navy);
+    }
+    .hero::after {
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      right: -130px;
+      bottom: -245px;
+      border: 70px solid rgba(201, 242, 112, .10);
+      border-radius: 50%;
+      content: "";
+    }
+    .hero-inner { position: relative; z-index: 1; max-width: 980px; margin: auto; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      color: var(--lime);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { width: 26px; height: 2px; background: currentColor; content: ""; }
+    h1 {
+      max-width: 760px;
+      margin: 0;
+      font-size: clamp(2.6rem, 7vw, 5.4rem);
+      line-height: .98;
+      letter-spacing: -.065em;
+    }
+    .hero p { max-width: 680px; margin: 25px 0 30px; color: #bcd2c5; font-size: 1.12rem; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 43px;
+      padding: 0 17px;
+      border: 1px solid rgba(255, 255, 255, .18);
+      border-radius: 11px;
+      color: white;
+      text-decoration: none;
+      font-size: .92rem;
+      font-weight: 700;
+    }
+    .button.primary { border-color: var(--lime); color: var(--navy); background: var(--lime); }
+    .button:hover { color: white; border-color: rgba(255, 255, 255, .4); }
+    .button.primary:hover { color: var(--navy); background: #d5f88a; }
+
+    .page {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 790px);
+      gap: 64px;
+      width: min(1120px, calc(100% - 48px));
+      margin: 0 auto;
+      padding: 66px 0 100px;
+    }
+    aside { align-self: start; position: sticky; top: 24px; }
+    .nav-title { margin: 0 0 12px; color: var(--muted); font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    aside nav { display: grid; gap: 3px; }
+    aside a {
+      padding: 7px 10px;
+      border-left: 2px solid transparent;
+      color: #53645b;
+      font-size: .9rem;
+      text-decoration: none;
+    }
+    aside a:hover { border-color: var(--lime); color: var(--green-dark); background: #eef3e9; }
+    .status-card {
+      margin-top: 24px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface);
+      font-size: .8rem;
+    }
+    .status-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #36aa68; box-shadow: 0 0 0 4px rgba(54, 170, 104, .12); }
+
+    main { min-width: 0; }
+    section { margin-bottom: 74px; }
+    h2 { margin: 0 0 14px; font-size: clamp(1.7rem, 4vw, 2.35rem); line-height: 1.15; letter-spacing: -.035em; }
+    h3 { margin: 32px 0 10px; font-size: 1.08rem; }
+    .lede { margin: 0 0 28px; color: var(--muted); font-size: 1.03rem; }
+
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0; }
+    .step, .card {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, .82);
+      box-shadow: 0 9px 30px rgba(18, 60, 43, .04);
+    }
+    .step { padding: 21px; }
+    .step-number { color: var(--green); font-size: .76rem; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+    .step strong { display: block; margin: 7px 0 4px; }
+    .step p { margin: 0; color: var(--muted); font-size: .88rem; }
+
+    .callout {
+      margin: 22px 0;
+      padding: 17px 19px;
+      border-left: 4px solid var(--green);
+      border-radius: 0 12px 12px 0;
+      background: #eaf4ed;
+    }
+    .callout.warning { border-color: var(--amber); background: #fff6df; }
+    .callout strong { display: block; margin-bottom: 3px; }
+    .callout p { margin: 0; color: #4d6256; }
+
+    .code-block { position: relative; margin: 15px 0 24px; }
+    .code-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 38px;
+      padding: 0 12px 0 15px;
+      border-radius: 13px 13px 0 0;
+      color: #a9c1b3;
+      background: #173128;
+      font-size: .72rem;
+      font-weight: 750;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .copy-button {
+      padding: 5px 9px;
+      border: 1px solid #3b5a4e;
+      border-radius: 7px;
+      color: #dcece3;
+      background: transparent;
+      cursor: pointer;
+      font: inherit;
+      letter-spacing: .04em;
+    }
+    .copy-button:hover { border-color: var(--lime); color: var(--lime); }
+    pre {
+      overflow-x: auto;
+      margin: 0;
+      padding: 19px;
+      border-radius: 0 0 13px 13px;
+      color: #e5f1e9;
+      background: var(--code);
+      font-size: .84rem;
+      line-height: 1.7;
+      tab-size: 2;
+    }
+    .token-key { color: #9bd5b0; }
+    .token-string { color: #e4ed9e; }
+    .token-number { color: #ffbe78; }
+
+    .endpoint {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 18px;
+      border-top: 1px solid var(--line);
+    }
+    .endpoint:first-child { border-top: 0; }
+    .method { min-width: 47px; padding: 3px 7px; border-radius: 6px; color: white; background: var(--green); font-size: .72rem; font-weight: 850; text-align: center; }
+    .method.get { color: #224d37; background: #cdeed7; }
+    .endpoint-path { font-family: "SFMono-Regular", Consolas, monospace; font-size: .9rem; font-weight: 700; }
+    .endpoint-note { color: var(--muted); font-size: .82rem; }
+    .lock { color: var(--green); font-size: .8rem; font-weight: 750; }
+
+    .table-wrap { overflow-x: auto; margin: 18px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #526359; background: #eef2eb; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    td:first-child { white-space: nowrap; font-weight: 700; }
+
+    .two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .card { padding: 22px; }
+    .card h3 { margin-top: 0; }
+    .card p { margin-bottom: 0; color: var(--muted); font-size: .9rem; }
+    .tag { display: inline-block; padding: 3px 8px; border-radius: 99px; color: var(--green-dark); background: #dbf0df; font-size: .72rem; font-weight: 800; }
+
+    footer { padding: 34px 5vw; border-top: 1px solid var(--line); color: var(--muted); background: #edf1e9; text-align: center; font-size: .86rem; }
+
+    @media (max-width: 860px) {
+      .page { grid-template-columns: 1fr; gap: 0; }
+      aside { display: none; }
+      .steps { grid-template-columns: 1fr; }
+      .hero { padding-top: 58px; }
+    }
+    @media (max-width: 620px) {
+      .topbar { padding: 0 18px; }
+      .toplinks a:not(:last-child) { display: none; }
+      .hero { padding: 48px 22px 58px; }
+      .page { width: min(100% - 30px, 790px); padding-top: 45px; }
+      .two-up { grid-template-columns: 1fr; }
+      .endpoint { grid-template-columns: auto 1fr; }
+      .endpoint .lock { grid-column: 2; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to guide</a>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">M</span> MangroScan API</div>
+    <nav class="toplinks" aria-label="Documentation links">
+      <a href="/api/v1/health">Health</a>
+      <a href="/redoc">ReDoc</a>
+      <a href="/docs">Swagger UI</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="eyebrow">Integration guide · v1.0.0</div>
+      <h1>From media to mangrove insights.</h1>
+      <p>Use detection and species classification independently, or orchestrate both models through one combined analysis pipeline.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#quick-start">Start integrating</a>
+        <a class="button" href="/docs">Try in Swagger</a>
+        <a class="button" href="/api/v1/models">Inspect models</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="page">
+    <aside aria-label="Guide navigation">
+      <p class="nav-title">On this page</p>
+      <nav>
+        <a href="#overview">Overview</a>
+        <a href="#quick-start">Quick start</a>
+        <a href="#authentication">Authentication</a>
+        <a href="#endpoints">Endpoints</a>
+        <a href="#image">Image inference</a>
+        <a href="#video">Video inference</a>
+        <a href="#responses">Responses</a>
+        <a href="#errors">Errors</a>
+        <a href="#configuration">Configuration</a>
+        <a href="#deployment">Deployment</a>
+      </nav>
+      <div class="status-card"><span class="status-dot"></span><strong>Readiness</strong><br>Check <a href="/api/v1/health">/api/v1/health</a> before sending work.</div>
+    </aside>
+
+    <main id="content">
+      <section id="overview">
+        <h2>Choose the capability you need</h2>
+        <p class="lede">Both models are loaded once at startup, then exposed through independent services and a reusable combined pipeline.</p>
+        <div class="steps">
+          <article class="step"><span class="step-number">Module 01</span><strong>Detection</strong><p>Locate and count trees with confidence-scored boxes, without invoking classification.</p></article>
+          <article class="step"><span class="step-number">Module 02</span><strong>Classification</strong><p>Classify a cropped single-tree image or single-tree video directly.</p></article>
+          <article class="step"><span class="step-number">Pipeline</span><strong>Combined analysis</strong><p>Detect every tree, classify each crop, aggregate species, and annotate the media.</p></article>
+        </div>
+        <div class="two-up">
+          <article class="card"><span class="tag">Detector</span><h3>best.onnx</h3><p>ONNX Runtime · 640 × 640 input · confidence filtering and class-aware NMS.</p></article>
+          <article class="card"><span class="tag">Classifier</span><h3>best.pt</h3><p>PyTorch / Ultralytics · 224 × 224 input · three supported mangrove species.</p></article>
+        </div>
+      </section>
+
+      <section id="quick-start">
+        <h2>Quick start</h2>
+        <p class="lede">Install the dependencies, configure at least one API key, and start the ASGI server.</p>
+        <div class="code-block">
+          <div class="code-label">PowerShell <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit API_KEYS in .env, then start the service:
+uvicorn main:app --host 0.0.0.0 --port 8000</code></pre>
+        </div>
+        <p>Open this guide at <code>http://localhost:8000/guide</code>. Interactive API reference is available at <a href="/docs"><code>/docs</code></a> and <a href="/redoc"><code>/redoc</code></a>.</p>
+        <div class="callout"><strong>Production-safe default</strong><p>If <code>API_KEYS</code> is empty, prediction endpoints fail closed with HTTP 401. Health and model metadata remain available for readiness checks.</p></div>
+      </section>
+
+      <section id="authentication">
+        <h2>Authentication</h2>
+        <p class="lede">Send one configured key with every image or video inference request.</p>
+        <div class="code-block">
+          <div class="code-label">Request header <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>X-API-Key: YOUR_API_KEY</code></pre>
+        </div>
+        <p>For key rotation or multiple clients, set a comma-separated list:</p>
+        <div class="code-block">
+          <div class="code-label">.env <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>API_KEYS=frontend-key,admin-key,next-rotation-key</code></pre>
+        </div>
+        <div class="callout warning"><strong>Keep keys server-side</strong><p>Do not commit <code>.env</code> or embed long-lived API keys in a public browser bundle. Route frontend calls through a trusted backend when possible.</p></div>
+      </section>
+
+      <section id="endpoints">
+        <h2>Endpoint map</h2>
+        <p class="lede">All inference routes are versioned and require an API key. Readiness and model metadata remain public.</p>
+        <div class="card" style="padding:0; overflow:hidden">
+          <div class="endpoint"><span class="method get">GET</span><span><span class="endpoint-path">/api/v1/health</span><br><span class="endpoint-note">Readiness, version, model state, and uptime</span></span><span></span></div>
+          <div class="endpoint"><span class="method get">GET</span><span><span class="endpoint-path">/api/v1/models</span><br><span class="endpoint-note">Model names, runtimes, input sizes, and classes</span></span><span></span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/detection/image</span><br><span class="endpoint-note">Boxes, counts, confidence, annotated image</span></span><span class="lock">API key</span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/detection/video</span><br><span class="endpoint-note">Frame detections, aggregate count, annotated video</span></span><span class="lock">API key</span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/classification/image</span><br><span class="endpoint-note">Species for one isolated tree image</span></span><span class="lock">API key</span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/classification/video</span><br><span class="endpoint-note">Species predictions for single-tree video frames</span></span><span class="lock">API key</span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/analyze/image</span><br><span class="endpoint-note">Detection and species analysis for every tree</span></span><span class="lock">API key</span></div>
+          <div class="endpoint"><span class="method">POST</span><span><span class="endpoint-path">/api/v1/analyze/video</span><br><span class="endpoint-note">Combined frame analysis and annotated video</span></span><span class="lock">API key</span></div>
+        </div>
+        <div class="callout"><strong>Upgrading from the original routes</strong><p><code>/predict/image</code> and <code>/predict/video</code> remain available as deprecated aliases for combined analysis. New clients should use <code>/api/v1/analyze/*</code>.</p></div>
+      </section>
+
+      <section id="image">
+        <h2>Image endpoints</h2>
+        <p class="lede">Upload one image as multipart form data using the field name <code>file</code>, then choose detection, classification, or combined analysis.</p>
+        <div class="two-up">
+          <article class="card"><h3>Single-tree input</h3><p>Use <code>/api/v1/classification/image</code> only when the whole image is a cropped or clearly isolated tree.</p></article>
+          <article class="card"><h3>Scene or survey input</h3><p>Use <code>/api/v1/detection/image</code> for boxes and counts, or <code>/api/v1/analyze/image</code> to add species.</p></article>
+        </div>
+        <div class="code-block">
+          <div class="code-label">cURL <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>curl -X POST "http://localhost:8000/api/v1/analyze/image" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -H "X-Request-ID: frontend-job-1042" \
+  -F "file=@mangroves.jpg"</code></pre>
+        </div>
+        <div class="code-block">
+          <div class="code-label">Python <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>import requests
+
+with open("mangroves.jpg", "rb") as image:
+    response = requests.post(
+        "http://localhost:8000/api/v1/analyze/image",
+        headers={"X-API-Key": "YOUR_API_KEY"},
+        files={"file": ("mangroves.jpg", image, "image/jpeg")},
+        timeout=90,
+    )
+
+response.raise_for_status()
+result = response.json()
+print(result["tree_count"], result["species_summary"])</code></pre>
+        </div>
+      </section>
+
+      <section id="video">
+        <h2>Video endpoints</h2>
+        <p class="lede">Detection and combined analysis produce annotated MP4 outputs. Direct classification returns one prediction for each sampled full frame.</p>
+        <div class="code-block">
+          <div class="code-label">cURL <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>curl -X POST "http://localhost:8000/api/v1/analyze/video" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -F "file=@survey.mp4"</code></pre>
+        </div>
+        <div class="callout warning"><strong>Direct video classification expects one tree</strong><p><code>/api/v1/classification/video</code> classifies each sampled full frame. Use combined analysis when a frame can contain multiple trees.</p></div>
+        <div class="callout"><strong>What “trees detected” means for video</strong><p><code>trees_detected</code> is the sum of detections across processed frames. It is not a unique cross-frame count because the service does not assign tracking identities.</p></div>
+        <p>Use <code>VIDEO_FRAME_INTERVAL</code> to sample every nth frame. All source frames stay in the output video, but only sampled frames contribute to detections and statistics.</p>
+      </section>
+
+      <section id="responses">
+        <h2>Response shape</h2>
+        <p class="lede">Every detected tree combines its detector box and confidence with one species prediction.</p>
+        <div class="code-block">
+          <div class="code-label">Image response · JSON <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>{
+  <span class="token-key">"success"</span>: true,
+  <span class="token-key">"request_id"</span>: <span class="token-string">"frontend-job-1042"</span>,
+  <span class="token-key">"processing_time_ms"</span>: <span class="token-number">315.2</span>,
+  <span class="token-key">"tree_count"</span>: <span class="token-number">1</span>,
+  <span class="token-key">"detections"</span>: [{
+    <span class="token-key">"id"</span>: <span class="token-number">1</span>,
+    <span class="token-key">"bbox"</span>: {<span class="token-key">"x1"</span>: <span class="token-number">120</span>, <span class="token-key">"y1"</span>: <span class="token-number">65</span>, <span class="token-key">"x2"</span>: <span class="token-number">220</span>, <span class="token-key">"y2"</span>: <span class="token-number">170</span>},
+    <span class="token-key">"confidence"</span>: <span class="token-number">0.96</span>,
+    <span class="token-key">"species"</span>: {
+      <span class="token-key">"name"</span>: <span class="token-string">"Rhizophora apiculata"</span>,
+      <span class="token-key">"confidence"</span>: <span class="token-number">0.98</span>
+    }
+  }],
+  <span class="token-key">"species_summary"</span>: {<span class="token-key">"Rhizophora apiculata"</span>: <span class="token-number">1</span>},
+  <span class="token-key">"annotated_image"</span>: <span class="token-string">"/outputs/images/image-....jpg"</span>
+}</code></pre>
+        </div>
+        <p>The response and the <code>X-Request-ID</code> response header share the same identifier. Supply your own request ID for cross-service tracing, or let MangroScan generate a UUID.</p>
+      </section>
+
+      <section id="errors">
+        <h2>Error handling</h2>
+        <p class="lede">Errors use a stable envelope with a machine-readable code, message, and request ID.</p>
+        <div class="code-block">
+          <div class="code-label">Error response · JSON <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>{
+  <span class="token-key">"success"</span>: false,
+  <span class="token-key">"request_id"</span>: <span class="token-string">"e89b..."</span>,
+  <span class="token-key">"error"</span>: {
+    <span class="token-key">"code"</span>: <span class="token-string">"invalid_media"</span>,
+    <span class="token-key">"message"</span>: <span class="token-string">"The uploaded image is corrupt or invalid"</span>
+  }
+}</code></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Status</th><th>Meaning</th><th>Recommended action</th></tr></thead>
+            <tbody>
+              <tr><td>401</td><td>Missing or invalid API key</td><td>Check the <code>X-API-Key</code> header.</td></tr>
+              <tr><td>413</td><td>Upload is too large</td><td>Compress media or adjust <code>MAX_UPLOAD_SIZE_MB</code>.</td></tr>
+              <tr><td>415</td><td>Unsupported extension or content type</td><td>Use one of the documented media formats.</td></tr>
+              <tr><td>422</td><td>Empty, corrupt, or unreadable media</td><td>Validate and re-encode the source file.</td></tr>
+              <tr><td>503</td><td>The model required by this capability failed to load</td><td>Inspect <code>/api/v1/health</code> and server logs.</td></tr>
+              <tr><td>504</td><td>Inference deadline exceeded</td><td>Reduce input size/duration or adjust the timeout.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="configuration">
+        <h2>Configuration</h2>
+        <p class="lede">Settings are read from environment variables and an optional local <code>.env</code> file.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td>API_KEYS</td><td>empty</td><td>Comma-separated valid API keys; empty fails closed.</td></tr>
+              <tr><td>DETECTION_MODEL_PATH</td><td>best.onnx</td><td>ONNX detector checkpoint path.</td></tr>
+              <tr><td>CLASSIFICATION_MODEL_PATH</td><td>best.pt</td><td>PyTorch classifier checkpoint path.</td></tr>
+              <tr><td>DETECTION_CONFIDENCE_THRESHOLD</td><td>0.25</td><td>Minimum detector score.</td></tr>
+              <tr><td>DETECTION_IOU_THRESHOLD</td><td>0.45</td><td>NMS overlap threshold.</td></tr>
+              <tr><td>MAX_UPLOAD_SIZE_MB</td><td>250</td><td>Hard streamed-upload size limit.</td></tr>
+              <tr><td>VIDEO_FRAME_INTERVAL</td><td>1</td><td>Process every nth video frame.</td></tr>
+              <tr><td>MAX_CONCURRENT_INFERENCES</td><td>2</td><td>Concurrent request processing limit.</td></tr>
+              <tr><td>TORCH_DEVICE</td><td>cpu</td><td>Classifier device, such as <code>cuda:0</code>.</td></tr>
+              <tr><td>ONNX_PROVIDERS</td><td>CPUExecutionProvider</td><td>Preferred ONNX Runtime providers.</td></tr>
+              <tr><td>OUTPUT_DIR</td><td>outputs</td><td>Annotated media and audit record directory.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>See <code>.env.example</code> for the complete configuration reference.</p>
+      </section>
+
+      <section id="deployment">
+        <h2>Container deployment</h2>
+        <p class="lede">The included Dockerfile runs the service as a non-root user and includes an HTTP health check.</p>
+        <div class="code-block">
+          <div class="code-label">Docker <button class="copy-button" type="button">Copy</button></div>
+          <pre><code>docker build -t mangroscan-api .
+docker run --rm -p 8000:8000 \
+  -e API_KEYS=replace-with-a-long-random-key \
+  -v mangroscan-outputs:/service/outputs \
+  mangroscan-api</code></pre>
+        </div>
+        <div class="two-up">
+          <article class="card"><h3>Scaling</h3><p>Use one worker per GPU-backed container. Each worker loads its own model copies, so size memory before increasing workers.</p></article>
+          <article class="card"><h3>Persistence</h3><p>Mount <code>/service/outputs</code>, or replace the <code>ResultStore</code> abstraction with database/object storage adapters.</p></article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>MangroScan Inference API · <a href="/docs">Swagger UI</a> · <a href="/redoc">ReDoc</a> · <a href="/api/v1/health">Service health</a></footer>
+  <script>
+    document.querySelectorAll('.copy-button').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const code = button.closest('.code-block').querySelector('code').innerText;
+        try {
+          await navigator.clipboard.writeText(code);
+          const label = button.textContent;
+          button.textContent = 'Copied';
+          window.setTimeout(() => { button.textContent = label; }, 1400);
+        } catch (_) {
+          button.textContent = 'Select text';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

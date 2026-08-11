@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from environment variables or a local .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = "MangroScan Inference API"
+    app_version: str = "1.0.0"
+    environment: str = "production"
+    log_level: str = "INFO"
+    api_keys: str = ""
+
+    detection_model_path: Path = Path("best.onnx")
+    classification_model_path: Path = Path("best.pt")
+    output_dir: Path = Path("outputs")
+
+    detection_confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    detection_iou_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
+    classification_input_size: int = Field(default=224, ge=32)
+    classification_batch_size: int = Field(default=16, ge=1)
+    torch_device: str = "cpu"
+    onnx_providers: str = "CPUExecutionProvider"
+    model_warmup: bool = True
+
+    max_upload_size_mb: int = Field(default=250, ge=1)
+    image_timeout_seconds: float = Field(default=60.0, gt=0)
+    video_timeout_seconds: float = Field(default=600.0, gt=0)
+    video_frame_interval: int = Field(default=1, ge=1)
+    video_output_codec: str = "mp4v"
+    video_output_max_width: int = Field(default=1280, ge=320)
+    video_output_max_fps: float = Field(default=30.0, ge=1.0)
+    max_concurrent_inferences: int = Field(default=2, ge=1)
+
+    cors_origins: str = ""
+    trust_proxy_headers: bool = False
+
+    @field_validator("video_output_codec")
+    @classmethod
+    def validate_codec(cls, value: str) -> str:
+        if len(value) != 4:
+            raise ValueError("VIDEO_OUTPUT_CODEC must contain exactly four characters")
+        return value
+
+    @property
+    def api_key_values(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(key.strip() for key in self.api_keys.split(",") if key.strip()))
+
+    @property
+    def onnx_provider_values(self) -> list[str]:
+        providers = [value.strip() for value in self.onnx_providers.split(",") if value.strip()]
+        return providers or ["CPUExecutionProvider"]
+
+    @property
+    def cors_origin_values(self) -> list[str]:
+        return [value.strip() for value in self.cors_origins.split(",") if value.strip()]
+
+    @property
+    def max_upload_size_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def images_dir(self) -> Path:
+        return self.output_dir / "images"
+
+    @property
+    def videos_dir(self) -> Path:
+        return self.output_dir / "videos"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.output_dir / "logs"
+
+    @property
+    def temp_dir(self) -> Path:
+        return self.output_dir / ".tmp"
+
+    def ensure_directories(self) -> None:
+        for directory in (self.images_dir, self.videos_dir, self.logs_dir, self.temp_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
