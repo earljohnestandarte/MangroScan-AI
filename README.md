@@ -1,7 +1,7 @@
 # MangroScan Inference API
 
 Production-oriented FastAPI service that runs the bundled `best.onnx` tree detector and
-`best.pt` species classifier as a two-stage pipeline. Models are loaded and warmed once during
+`best.pt` species model as a two-stage pipeline. Models are loaded and warmed once during
 application startup; request processing reuses the same ONNX Runtime session and PyTorch model.
 
 ## Features
@@ -28,9 +28,10 @@ Copy-Item .env.example .env
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The defaults expect `best.onnx` and `best.pt` in the repository root. The classifier checkpoint
-is an Ultralytics YOLO classification model, so `ultralytics` is used as its PyTorch loader and
-preprocessor.
+The defaults expect `best.onnx` and `best.pt` in the repository root. `best.pt` may be an
+Ultralytics YOLO classification checkpoint or a species-detection checkpoint. For a detection
+checkpoint, the service selects the highest-confidence species detection for each tree crop;
+when no species is detected, it reports `Unknown` with zero confidence.
 
 ## API
 

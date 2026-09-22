@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 import numpy as np
 
 from app.models.types import SpeciesPrediction
+
+logger = logging.getLogger(__name__)
 
 
 def format_species_name(raw_name: str) -> str:
@@ -18,7 +21,7 @@ def format_species_name(raw_name: str) -> str:
 
 
 class TorchSpeciesClassifier:
-    """Batched adapter for an Ultralytics PyTorch classification checkpoint."""
+    """Batched adapter for Ultralytics classification or species-detection models."""
 
     runtime = "PyTorch (Ultralytics)"
 
@@ -49,12 +52,37 @@ class TorchSpeciesClassifier:
         self.device = device
         self._lock = threading.RLock()
         self._model = YOLO(str(model_path), task="classify")
+        self._task = self._model.task
+        if self._task not in {"classify", "detect"}:
+            raise RuntimeError(
+                "Classification model must be an Ultralytics classification or detection "
+                f"checkpoint, got task={self._task!r}"
+            )
         raw_names = self._model.names
         self.raw_names = {int(key): str(value) for key, value in raw_names.items()}
         self.names = {key: format_species_name(value) for key, value in self.raw_names.items()}
         self.version = getattr(ultralytics, "__version__", "unknown")
+        if self._task == "detect":
+            self.runtime = "PyTorch (Ultralytics species detector)"
+            logger.warning(
+                "Classification checkpoint is a detection model; using its highest-confidence "
+                "species detection for each crop"
+            )
         if warmup:
-            self.classify([np.zeros((input_size, input_size, 3), dtype=np.uint8)])
+            self._warmup()
+
+    def _warmup(self) -> None:
+        image = np.zeros((self.input_size, self.input_size, 3), dtype=np.uint8)
+        if self._task == "classify":
+            self.classify([image])
+            return
+        with self._lock:
+            self._model.predict(
+                source=[image],
+                imgsz=self.input_size,
+                device=self.device,
+                verbose=False,
+            )
 
     def classify(self, crops: list[np.ndarray]) -> list[SpeciesPrediction]:
         if not crops:
@@ -70,13 +98,16 @@ class TorchSpeciesClassifier:
                     verbose=False,
                 )
                 for result in results:
-                    if result.probs is None:
-                        raise RuntimeError("Classification model returned no probabilities")
-                    class_id = int(result.probs.top1)
-                    confidence = float(result.probs.top1conf.item())
+                    if self._task == "classify":
+                        if result.probs is None:
+                            raise RuntimeError("Classification model returned no probabilities")
+                        class_id = int(result.probs.top1)
+                        confidence = float(result.probs.top1conf.item())
+                    else:
+                        class_id, confidence = self._species_from_detection(result)
                     predictions.append(
                         SpeciesPrediction(
-                            name=self.names.get(class_id, str(class_id)),
+                            name=self.names.get(class_id, "Unknown"),
                             confidence=round(confidence, 6),
                             class_id=class_id,
                         )
@@ -84,3 +115,15 @@ class TorchSpeciesClassifier:
         if len(predictions) != len(crops):
             raise RuntimeError("Classifier result count did not match crop count")
         return predictions
+
+    @staticmethod
+    def _species_from_detection(result: object) -> tuple[int, float]:
+        boxes = getattr(result, "boxes", None)
+        if boxes is None or len(boxes) == 0:
+            return -1, 0.0
+        confidences = np.asarray(boxes.conf.cpu().numpy(), dtype=np.float32).reshape(-1)
+        class_ids = np.asarray(boxes.cls.cpu().numpy(), dtype=np.int64).reshape(-1)
+        if not len(confidences) or len(confidences) != len(class_ids):
+            return -1, 0.0
+        best_index = int(np.argmax(confidences))
+        return int(class_ids[best_index]), float(confidences[best_index])
