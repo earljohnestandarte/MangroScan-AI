@@ -76,14 +76,19 @@ def create_app(
     )
     application.state.settings = settings
     application.add_middleware(RequestContextMiddleware)
-    if settings.cors_origin_values:
-        application.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origin_values,
-            allow_credentials=False,
-            allow_methods=["GET", "POST"],
-            allow_headers=["X-API-Key", "X-Request-ID", "Content-Type"],
-        )
+    cors_origins = settings.cors_origin_values or [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     @application.exception_handler(MangroScanError)
     async def mangroscan_error_handler(
