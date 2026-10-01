@@ -166,6 +166,8 @@ class HealthResponse(BaseModel):
     uptime_seconds: float
     timestamp: datetime
     models_loaded: dict[str, bool]
+    microservices: dict[str, Any] = Field(default_factory=dict)
+    services: dict[str, Literal["operational", "degraded", "offline"]] = Field(default_factory=dict)
 
 
 class ErrorBody(BaseModel):
