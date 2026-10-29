@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from app.core.config import Settings
-from app.models.types import ClassifiedDetection
+from app.models.types import ClassifiedDetection, SpeciesPrediction
 from app.schemas.responses import (
     BoundingBoxResponse,
     DetectionResponse,
@@ -51,17 +51,31 @@ class InferencePipeline:
 
     def analyze(self, image: np.ndarray) -> list[ClassifiedDetection]:
         detections = self.detection.detect(image)
-        crops = [
-            image[
-                item.bbox.y1 : item.bbox.y2,
-                item.bbox.x1 : item.bbox.x2,
-            ].copy()
-            for item in detections
-        ]
-        predictions = self.classification.classify(crops)
+        if self.classification.available:
+            crops = [
+                image[
+                    item.bbox.y1 : item.bbox.y2,
+                    item.bbox.x1 : item.bbox.x2,
+                ].copy()
+                for item in detections
+            ]
+            predictions = self.classification.classify(crops)
+            return [
+                ClassifiedDetection(detection=detection, species=prediction)
+                for detection, prediction in zip(detections, predictions, strict=True)
+            ]
         return [
-            ClassifiedDetection(detection=detection, species=prediction)
-            for detection, prediction in zip(detections, predictions, strict=True)
+            ClassifiedDetection(
+                detection=detection,
+                species=SpeciesPrediction(
+                    name=detection.class_name.replace("_", " ").title()
+                    if detection.class_name
+                    else "Mangrove Canopy",
+                    confidence=detection.confidence,
+                    class_id=detection.class_id,
+                ),
+            )
+            for detection in detections
         ]
 
     def process_image(

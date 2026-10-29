@@ -23,8 +23,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_keys: str = ""
 
-    detection_model_path: Path = Path("best.onnx")
-    classification_model_path: Path = Path("best.pt")
+    detection_model_path: Path = Path("best (2).pt")
+    classification_model_path: Path | None = None
     output_dir: Path = Path("outputs")
 
     detection_confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
@@ -53,6 +53,23 @@ class Settings(BaseSettings):
         if len(value) != 4:
             raise ValueError("VIDEO_OUTPUT_CODEC must contain exactly four characters")
         return value
+
+    @field_validator("detection_model_path", mode="before")
+    @classmethod
+    def validate_detection_path(cls, value: Any) -> Path:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return Path("best (2).pt")
+        return Path(value)
+
+    @field_validator("classification_model_path", mode="before")
+    @classmethod
+    def validate_classification_path(cls, value: Any) -> Path | None:
+        if value is None or (
+            isinstance(value, str)
+            and value.strip().lower() in {"", "none", "null", "false", "disabled"}
+        ):
+            return None
+        return Path(value)
 
     @property
     def api_key_values(self) -> tuple[str, ...]:

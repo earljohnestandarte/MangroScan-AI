@@ -20,10 +20,13 @@ def draw_annotations(
         box = item.detection.bbox
         color = species_color(item.species.class_id)
         cv2.rectangle(output, (box.x1, box.y1), (box.x2, box.y2), color, thickness)
-        label = (
-            f"{item.species.name} {item.species.confidence:.2f} "
-            f"(det {item.detection.confidence:.2f})"
-        )
+        if abs(item.species.confidence - item.detection.confidence) < 1e-4:
+            label = f"{item.species.name} {item.detection.confidence:.2f}"
+        else:
+            label = (
+                f"{item.species.name} {item.species.confidence:.2f} "
+                f"(det {item.detection.confidence:.2f})"
+            )
         draw_label(output, label, box.x1, box.y1, color, scale)
 
     title = header if frame_number is None else f"{header} | Frame {frame_number}"

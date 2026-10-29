@@ -125,11 +125,41 @@ class AnnotatedVideo(VideoReader):
         self.writer.write(frame)
         self.output_frames_written += 1
 
+    def _convert_to_web_h264(self) -> None:
+        """Convert video to browser-compatible H.264 MP4 with faststart if ffmpeg is available."""
+        try:
+            import imageio_ffmpeg
+            import subprocess
+
+            ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+            h264_tmp = self.temp_path.with_name(f"{self.temp_path.stem}-h264.mp4")
+            cmd = [
+                ffmpeg_exe,
+                "-y",
+                "-i",
+                str(self.temp_path),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                str(h264_tmp),
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=120)
+            if res.returncode == 0 and h264_tmp.exists() and h264_tmp.stat().st_size > 0:
+                os.replace(h264_tmp, self.temp_path)
+            else:
+                h264_tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+
     def commit(self) -> None:
         if self.writer is not None:
             self.writer.release()
             self.writer = None
         super().close()
+        self._convert_to_web_h264()
         os.replace(self.temp_path, self.destination)
         self.committed = True
 

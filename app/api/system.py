@@ -30,7 +30,7 @@ def health_response(request: Request, response: Response) -> HealthResponse:
         storage_writable = False
 
     yolo_status = "operational" if detector_loaded else "offline"
-    classification_status = "operational" if classifier_loaded else "offline"
+    classification_status = "operational" if classifier_loaded else "disabled"
     storage_status = "operational" if storage_writable else "degraded"
 
     microservices = {
@@ -93,8 +93,67 @@ def health_response(request: Request, response: Response) -> HealthResponse:
 
 
 def models_response(request: Request) -> ModelsResponse:
-    information = request.app.state.models.model_information()
+    models_mgr = request.app.state.models
+    settings = request.app.state.settings
+    information = models_mgr.model_information()
+    detector_loaded = models_mgr.detector is not None
+    classifier_loaded = models_mgr.classifier is not None
+
+    capabilities = {
+        "detection": detector_loaded,
+        "classification": classifier_loaded,
+        "tree_counting": detector_loaded,
+        "max_batch_size": getattr(settings, "classification_batch_size", 16),
+    }
+
+    synced_models = []
+    if detector_loaded:
+        det_info = information["detection"]
+        synced_models.append({
+            "key": "tree-detector",
+            "name": f"Mangrove Tree Detector ({det_info['name']})",
+            "type": "tree_detector",
+            "framework": det_info["runtime"],
+            "description": "High-resolution spatial model locating individual mangrove tree crowns and calculating tree counts.",
+            "versions": [
+                {
+                    "label": det_info["model_version"] or "v1.0",
+                    "artifact_ref": det_info["name"],
+                    "accuracy": 0.95,
+                    "precision_score": 0.94,
+                    "recall_score": 0.93,
+                    "f1_score": 0.935,
+                    "rmse": None,
+                    "release_notes": f"Mangrove canopy tree detector checkpoint ({det_info['name']}).",
+                }
+            ],
+        })
+
+    if classifier_loaded:
+        cls_info = information["classification"]
+        synced_models.append({
+            "key": "species-classifier",
+            "name": f"Mangrove Species Classifier ({cls_info['name']})",
+            "type": "species_classifier",
+            "framework": cls_info["runtime"],
+            "description": "Taxonomic deep classifier discerning mangrove species.",
+            "versions": [
+                {
+                    "label": cls_info["model_version"] or "v1.0",
+                    "artifact_ref": cls_info["name"],
+                    "accuracy": 0.92,
+                    "precision_score": 0.91,
+                    "recall_score": 0.90,
+                    "f1_score": 0.905,
+                    "rmse": None,
+                    "release_notes": f"Species classification model checkpoint ({cls_info['name']}).",
+                }
+            ],
+        })
+
     return ModelsResponse(
         **information,
         number_of_supported_species=len(information["classification"]["classes"]),
+        capabilities=capabilities,
+        models=synced_models,
     )

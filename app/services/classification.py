@@ -43,10 +43,14 @@ class ClassificationService:
         self.models = models
         self.recorder = recorder
 
+    @property
+    def available(self) -> bool:
+        return self.models.classifier is not None
+
     def classify(self, images: list[np.ndarray]) -> list[SpeciesPrediction]:
-        if self.models.classifier is None:
+        if not self.available or self.models.classifier is None:
             raise ModelUnavailableError(
-                "The classification model is unavailable; check service logs"
+                "Species classification is disabled; the service is running in tree detection and counting mode with best (2).pt"
             )
         return self.models.classifier.classify(images)
 

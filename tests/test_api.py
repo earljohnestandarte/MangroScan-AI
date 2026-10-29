@@ -486,3 +486,73 @@ def test_capability_returns_503_when_its_required_model_is_missing(
     assert classification.status_code == 503
     assert classification.json()["error"]["code"] == "model_unavailable"
     assert analysis.status_code == 503
+
+
+def test_tree_detection_mode_without_classifier(tmp_path: Path) -> None:
+    class TreeOnlyManager:
+        detector = FakeDetector()
+        classifier = None
+        errors: dict[str, str] = {}
+        ready = True
+
+        def model_information(self) -> dict[str, Any]:
+            return {
+                "detection": {
+                    "name": "best (2).pt",
+                    "loaded": True,
+                    "input_size": [640, 640],
+                    "runtime": "PyTorch (Ultralytics YOLO)",
+                    "model_version": "test",
+                    "providers": [],
+                    "classes": ["mangrove_canopy"],
+                    "error": None,
+                },
+                "classification": {
+                    "name": "None",
+                    "loaded": False,
+                    "input_size": None,
+                    "runtime": "Disabled (Tree detection & counting mode)",
+                    "model_version": None,
+                    "device": "cpu",
+                    "classes": [],
+                    "error": None,
+                },
+            }
+
+    client, _ = make_client(tmp_path, manager=TreeOnlyManager())
+    with client:
+        health = client.get("/api/v1/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "healthy"
+        assert health.json()["services"]["species_classification"] == "disabled"
+        assert health.json()["services"]["yolo_detection"] == "operational"
+
+        models = client.get("/api/v1/models")
+        assert models.status_code == 200
+        assert models.json()["number_of_supported_species"] == 0
+
+        det_res = client.post(
+            "/api/v1/detection/image",
+            headers={"X-API-Key": "test-key"},
+            files={"file": ("tree.jpg", encoded_image(), "image/jpeg")},
+        )
+        assert det_res.status_code == 200
+        assert det_res.json()["tree_count"] == 1
+
+        ana_res = client.post(
+            "/api/v1/analyze/image",
+            headers={"X-API-Key": "test-key"},
+            files={"file": ("tree.jpg", encoded_image(), "image/jpeg")},
+        )
+        assert ana_res.status_code == 200
+        assert ana_res.json()["tree_count"] == 1
+        assert "Mangrove Trunk" in ana_res.json()["species_summary"]
+
+        cls_res = client.post(
+            "/api/v1/classification/image",
+            headers={"X-API-Key": "test-key"},
+            files={"file": ("tree.jpg", encoded_image(), "image/jpeg")},
+        )
+        assert cls_res.status_code == 503
+        assert cls_res.json()["error"]["code"] == "model_unavailable"
+

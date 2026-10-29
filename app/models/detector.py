@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -190,3 +191,127 @@ class OnnxTreeDetector:
     @property
     def input_size(self) -> list[int]:
         return [self.input_height, self.input_width]
+
+
+class TorchTreeDetector:
+    """Ultralytics YOLO PyTorch detector adapter for tree detection and counting."""
+
+    runtime = "PyTorch (Ultralytics YOLO)"
+
+    def __init__(
+        self,
+        model_path: Path,
+        confidence_threshold: float,
+        iou_threshold: float,
+        device: str = "cpu",
+        warmup: bool = True,
+    ) -> None:
+        if not model_path.is_file():
+            raise FileNotFoundError(f"Detection model not found: {model_path}")
+        try:
+            import ultralytics
+            from ultralytics import YOLO
+        except ImportError as exc:
+            raise RuntimeError(
+                "The ultralytics package is required to load this PyTorch detection checkpoint"
+            ) from exc
+
+        self.model_path = model_path
+        self.confidence_threshold = confidence_threshold
+        self.iou_threshold = iou_threshold
+        self.device = device
+        self._lock = threading.RLock()
+        self._model = YOLO(str(model_path), task="detect")
+        raw_names = getattr(self._model, "names", None) or {0: "mangrove_canopy"}
+        self.names = {int(k): str(v) for k, v in raw_names.items()}
+        self.version = getattr(ultralytics, "__version__", "unknown")
+        self.providers: list[str] = []
+
+        imgsz = getattr(self._model.overrides, "imgsz", 640)
+        if isinstance(imgsz, (list, tuple)) and len(imgsz) >= 2:
+            self.input_height, self.input_width = int(imgsz[0]), int(imgsz[1])
+        else:
+            size = int(imgsz) if isinstance(imgsz, (int, float)) else 640
+            self.input_height, self.input_width = size, size
+
+        if warmup:
+            dummy = np.zeros((self.input_height, self.input_width, 3), dtype=np.uint8)
+            with self._lock:
+                self._model.predict(
+                    source=dummy,
+                    conf=self.confidence_threshold,
+                    iou=self.iou_threshold,
+                    device=self.device,
+                    verbose=False,
+                )
+
+    @property
+    def input_size(self) -> list[int]:
+        return [self.input_height, self.input_width]
+
+    def detect(self, image: np.ndarray) -> list[Detection]:
+        source_height, source_width = image.shape[:2]
+        with self._lock:
+            results = self._model.predict(
+                source=image,
+                conf=self.confidence_threshold,
+                iou=self.iou_threshold,
+                device=self.device,
+                verbose=False,
+            )
+        if not results or results[0].boxes is None or len(results[0].boxes) == 0:
+            return []
+
+        boxes = results[0].boxes
+        xyxy = boxes.xyxy.cpu().numpy()
+        confidences = boxes.conf.cpu().numpy()
+        class_ids = boxes.cls.cpu().numpy()
+
+        detections: list[Detection] = []
+        for i in range(len(xyxy)):
+            x1, y1, x2, y2 = xyxy[i]
+            bbox = BoundingBox(
+                x1=max(0, int(np.floor(x1))),
+                y1=max(0, int(np.floor(y1))),
+                x2=min(source_width, int(np.ceil(x2))),
+                y2=min(source_height, int(np.ceil(y2))),
+            )
+            if bbox.x2 <= bbox.x1 or bbox.y2 <= bbox.y1:
+                continue
+            cid = int(class_ids[i])
+            cname = self.names.get(cid, "mangrove_canopy")
+            detections.append(
+                Detection(
+                    bbox=bbox,
+                    confidence=round(float(confidences[i]), 6),
+                    class_id=cid,
+                    class_name=cname,
+                )
+            )
+        return detections
+
+
+def create_tree_detector(
+    model_path: Path,
+    confidence_threshold: float,
+    iou_threshold: float,
+    providers: list[str],
+    device: str = "cpu",
+    warmup: bool = True,
+) -> OnnxTreeDetector | TorchTreeDetector:
+    """Factory to load an ONNX or PyTorch Ultralytics detection model for tree counting."""
+    if model_path.suffix.lower() == ".onnx":
+        return OnnxTreeDetector(
+            model_path=model_path,
+            confidence_threshold=confidence_threshold,
+            iou_threshold=iou_threshold,
+            providers=providers,
+            warmup=warmup,
+        )
+    return TorchTreeDetector(
+        model_path=model_path,
+        confidence_threshold=confidence_threshold,
+        iou_threshold=iou_threshold,
+        device=device,
+        warmup=warmup,
+    )

@@ -1,8 +1,6 @@
 # MangroScan Inference API
 
-Production-oriented FastAPI service that runs the bundled `best.onnx` tree detector and
-`best.pt` species model as a two-stage pipeline. Models are loaded and warmed once during
-application startup; request processing reuses the same ONNX Runtime session and PyTorch model.
+Production-oriented FastAPI service that runs mangrove tree detection and counting (bundled with `best (2).pt` Ultralytics YOLO detector) with optional secondary species classification. Models are loaded and warmed once during application startup; request processing reuses the loaded detector and runtime sessions.
 
 ## Features
 
@@ -10,7 +8,7 @@ application startup; request processing reuses the same ONNX Runtime session and
 - Private signed-URL ingestion for large Supabase media without proxying file bodies through tunnels
 - API-key authentication with constant-time comparison and key rotation support
 - YOLO letterbox preprocessing, confidence filtering, class-aware NMS, and coordinate scaling
-- Batched species classification for every detected crop
+- Standalone tree detection & counting or two-stage pipeline with species classification
 - Annotated image/video outputs and append-only JSONL inference records
 - Structured logs and request IDs, readiness reporting, graceful model/media errors
 - Swagger UI at `/docs`, ReDoc at `/redoc`, and container packaging
@@ -28,10 +26,10 @@ Copy-Item .env.example .env
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The defaults expect `best.onnx` and `best.pt` in the repository root. `best.pt` may be an
-Ultralytics YOLO classification checkpoint or a species-detection checkpoint. For a detection
-checkpoint, the service selects the highest-confidence species detection for each tree crop;
-when no species is detected, it reports `Unknown` with zero confidence.
+The service defaults to loading `best (2).pt` as the primary tree detection and counting model (`mangrove_canopy`). If a secondary species classification checkpoint (`CLASSIFICATION_MODEL_PATH`) is not provided, the service operates in dedicated **Tree Detection & Counting Mode**:
+- `POST /api/v1/detection/image` and `POST /api/v1/detection/video` detect, count, and annotate trees.
+- `POST /api/v1/analyze/image` and `POST /api/v1/analyze/video` return full detection counts, coordinates, and bounding box summaries labeled with the detected canopy class.
+- `POST /api/v1/classification/...` endpoints cleanly report 503 if species classification is not configured.
 
 ## API
 

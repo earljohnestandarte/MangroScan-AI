@@ -158,6 +158,8 @@ class ModelsResponse(BaseModel):
     detection: ModelComponentInfo
     classification: ModelComponentInfo
     number_of_supported_species: int
+    capabilities: dict[str, Any] = Field(default_factory=dict)
+    models: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class HealthResponse(BaseModel):
@@ -167,7 +169,7 @@ class HealthResponse(BaseModel):
     timestamp: datetime
     models_loaded: dict[str, bool]
     microservices: dict[str, Any] = Field(default_factory=dict)
-    services: dict[str, Literal["operational", "degraded", "offline"]] = Field(default_factory=dict)
+    services: dict[str, Literal["operational", "degraded", "offline", "disabled"]] = Field(default_factory=dict)
 
 
 class ErrorBody(BaseModel):
