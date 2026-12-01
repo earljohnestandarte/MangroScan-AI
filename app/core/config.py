@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,12 +24,23 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_keys: str = ""
 
-    detection_model_path: Path = Path("best (2).pt")
+    detection_model_path: Path = Path("models/yolo26_mangrove_seg.pt")
     classification_model_path: Path | None = None
     output_dir: Path = Path("outputs")
 
     detection_confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     detection_iou_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
+    conf_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
+    retry_limit: int = Field(default=3, ge=1)
+    tolerance: float = Field(default=0.05, ge=0.0, le=1.0)
+    inference_seed: int = Field(default=42, ge=0)
+
+    min_image_width: int = Field(default=64, ge=16)
+    min_image_height: int = Field(default=64, ge=16)
+    min_image_brightness: float = Field(default=12.0, ge=0.0, le=255.0)
+    max_image_brightness: float = Field(default=250.0, ge=0.0, le=255.0)
+    min_image_contrast: float = Field(default=2.5, ge=0.0)
+
     classification_input_size: int = Field(default=224, ge=32)
     classification_batch_size: int = Field(default=16, ge=1)
     torch_device: str = "cpu"
@@ -58,7 +70,7 @@ class Settings(BaseSettings):
     @classmethod
     def validate_detection_path(cls, value: Any) -> Path:
         if value is None or (isinstance(value, str) and not value.strip()):
-            return Path("best (2).pt")
+            return Path("models/yolo26_mangrove_seg.pt")
         return Path(value)
 
     @field_validator("classification_model_path", mode="before")

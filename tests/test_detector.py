@@ -25,14 +25,14 @@ def test_nms_keeps_overlapping_boxes_from_different_classes() -> None:
     assert detector._class_aware_nms(boxes, scores, classes) == [0, 1]
 
 
-def test_torch_tree_detector_loads_and_detects() -> None:
+def test_torch_tree_detector_loads_and_detects_deterministically() -> None:
     from pathlib import Path
     import pytest
     from app.models.detector import TorchTreeDetector, create_tree_detector
 
-    model_path = Path(__file__).resolve().parent.parent / "best (2).pt"
+    model_path = Path(__file__).resolve().parent.parent / "models" / "yolo26_mangrove_seg.pt"
     if not model_path.is_file():
-        pytest.skip("best (2).pt checkpoint not found")
+        pytest.skip("models/yolo26_mangrove_seg.pt checkpoint not found")
     detector = create_tree_detector(
         model_path=model_path,
         confidence_threshold=0.25,
@@ -40,12 +40,20 @@ def test_torch_tree_detector_loads_and_detects() -> None:
         providers=[],
         device="cpu",
         warmup=False,
+        seed=42,
     )
     assert isinstance(detector, TorchTreeDetector)
-    assert 0 in detector.names
-    assert "mangrove_canopy" in detector.names.values()
+    assert detector.task == "segment"
+    assert "YOLO26" in detector.architecture
+    assert len(detector.names) >= 7
+    assert "Rhizophora" in detector.names.values()
 
-    dummy = np.zeros((480, 640, 3), dtype=np.uint8)
-    detections = detector.detect(dummy)
-    assert isinstance(detections, list)
+    # Textured test canvas so AI-004 determinism runs cleanly across repeated passes
+    rng = np.random.default_rng(42)
+    sample = rng.integers(35, 210, size=(480, 640, 3), dtype=np.uint8)
+    first = detector.detect(sample)
+    second = detector.detect(sample)
+    third = detector.detect(sample)
+    assert isinstance(first, list)
+    assert first == second == third
 

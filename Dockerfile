@@ -16,7 +16,7 @@ RUN python -m pip install --upgrade pip && python -m pip install -r requirements
 
 COPY app ./app
 COPY main.py ./
-COPY best* ./
+COPY models ./models
 RUN mkdir -p outputs/images outputs/videos outputs/logs outputs/.tmp \
     && chown -R mangroscan:mangroscan /service
 

@@ -194,9 +194,7 @@ class OnnxTreeDetector:
 
 
 class TorchTreeDetector:
-    """Ultralytics YOLO PyTorch detector adapter for tree detection and counting."""
-
-    runtime = "PyTorch (Ultralytics YOLO)"
+    """Ultralytics YOLO26 Instance Segmentation & Detection PyTorch adapter."""
 
     def __init__(
         self,
@@ -205,10 +203,12 @@ class TorchTreeDetector:
         iou_threshold: float,
         device: str = "cpu",
         warmup: bool = True,
+        seed: int = 42,
     ) -> None:
         if not model_path.is_file():
             raise FileNotFoundError(f"Detection model not found: {model_path}")
         try:
+            import torch
             import ultralytics
             from ultralytics import YOLO
         except ImportError as exc:
@@ -220,12 +220,43 @@ class TorchTreeDetector:
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
         self.device = device
+        self.seed = seed
         self._lock = threading.RLock()
-        self._model = YOLO(str(model_path), task="detect")
+
+        # AI-004: Deterministic inference environment
+        torch.manual_seed(seed)
+        np.random.seed(seed)
+        if hasattr(torch, "use_deterministic_algorithms"):
+            try:
+                torch.use_deterministic_algorithms(True, warn_only=True)
+            except Exception:
+                pass
+
+        # Load without forcing task="detect" so YOLO26-seg checkpoints retain task="segment"
+        self._model = YOLO(str(model_path))
+        if hasattr(self._model, "model") and hasattr(self._model.model, "eval"):
+            self._model.model.eval()
+
+        self.task: str = str(getattr(self._model, "task", "detect") or "detect")
         raw_names = getattr(self._model, "names", None) or {0: "mangrove_canopy"}
         self.names = {int(k): str(v) for k, v in raw_names.items()}
         self.version = getattr(ultralytics, "__version__", "unknown")
         self.providers: list[str] = []
+
+        yaml_meta = getattr(getattr(self._model, "model", None), "yaml", None)
+        yaml_file = ""
+        if isinstance(yaml_meta, dict):
+            yaml_file = str(yaml_meta.get("yaml_file", "") or "")
+        if "yolo26" in yaml_file.lower() or "yolo26" in model_path.name.lower():
+            arch_base = "YOLO26"
+        else:
+            arch_base = "Ultralytics YOLO"
+        self.architecture = (
+            f"{arch_base} Instance Segmentation"
+            if self.task == "segment"
+            else f"{arch_base} Object Detection"
+        )
+        self.runtime = f"PyTorch ({self.architecture})"
 
         imgsz = getattr(self._model.overrides, "imgsz", 640)
         if isinstance(imgsz, (list, tuple)) and len(imgsz) >= 2:
@@ -242,6 +273,8 @@ class TorchTreeDetector:
                     conf=self.confidence_threshold,
                     iou=self.iou_threshold,
                     device=self.device,
+                    seed=self.seed,
+                    deterministic=True,
                     verbose=False,
                 )
 
@@ -249,14 +282,36 @@ class TorchTreeDetector:
     def input_size(self) -> list[int]:
         return [self.input_height, self.input_width]
 
+    @staticmethod
+    def _simplify_polygon(
+        poly_xy: np.ndarray, source_width: int, source_height: int, max_points: int = 120
+    ) -> tuple[tuple[float, float], ...]:
+        if poly_xy.ndim != 2 or len(poly_xy) < 3:
+            return ()
+        if len(poly_xy) > max_points:
+            step = max(1, len(poly_xy) // max_points)
+            poly_xy = poly_xy[::step]
+        points: list[tuple[float, float]] = []
+        for pt in poly_xy:
+            px = min(float(source_width), max(0.0, round(float(pt[0]), 2)))
+            py = min(float(source_height), max(0.0, round(float(pt[1]), 2)))
+            points.append((px, py))
+        return tuple(points)
+
     def detect(self, image: np.ndarray) -> list[Detection]:
+        import torch
+
         source_height, source_width = image.shape[:2]
         with self._lock:
+            torch.manual_seed(self.seed)
+            np.random.seed(self.seed)
             results = self._model.predict(
                 source=image,
                 conf=self.confidence_threshold,
                 iou=self.iou_threshold,
                 device=self.device,
+                seed=self.seed,
+                deterministic=True,
                 verbose=False,
             )
         if not results or results[0].boxes is None or len(results[0].boxes) == 0:
@@ -266,6 +321,8 @@ class TorchTreeDetector:
         xyxy = boxes.xyxy.cpu().numpy()
         confidences = boxes.conf.cpu().numpy()
         class_ids = boxes.cls.cpu().numpy()
+        masks = getattr(results[0], "masks", None)
+        mask_polygons = list(getattr(masks, "xy", []) or []) if masks is not None else []
 
         detections: list[Detection] = []
         for i in range(len(xyxy)):
@@ -280,12 +337,31 @@ class TorchTreeDetector:
                 continue
             cid = int(class_ids[i])
             cname = self.names.get(cid, "mangrove_canopy")
+            lowered = cname.lower()
+            is_non_mangrove = "non mangrove" in lowered or "non-mangrove" in lowered
+            conf_value = min(1.0, max(0.0, round(float(confidences[i]), 6)))
+            polygon: tuple[tuple[float, float], ...] = ()
+            if i < len(mask_polygons):
+                polygon = self._simplify_polygon(
+                    np.asarray(mask_polygons[i], dtype=np.float32),
+                    source_width,
+                    source_height,
+                )
+            norm_box = (
+                round(bbox.x1 / max(1, source_width), 6),
+                round(bbox.y1 / max(1, source_height), 6),
+                round(bbox.x2 / max(1, source_width), 6),
+                round(bbox.y2 / max(1, source_height), 6),
+            )
             detections.append(
                 Detection(
                     bbox=bbox,
-                    confidence=round(float(confidences[i]), 6),
+                    confidence=conf_value,
                     class_id=cid,
                     class_name=cname,
+                    segmentation_polygon=polygon,
+                    bbox_normalized=norm_box,
+                    is_non_mangrove=is_non_mangrove,
                 )
             )
         return detections
@@ -298,8 +374,9 @@ def create_tree_detector(
     providers: list[str],
     device: str = "cpu",
     warmup: bool = True,
+    seed: int = 42,
 ) -> OnnxTreeDetector | TorchTreeDetector:
-    """Factory to load an ONNX or PyTorch Ultralytics detection model for tree counting."""
+    """Factory to load an ONNX or PyTorch Ultralytics model for tree segmentation/counting."""
     if model_path.suffix.lower() == ".onnx":
         return OnnxTreeDetector(
             model_path=model_path,
@@ -314,4 +391,5 @@ def create_tree_detector(
         iou_threshold=iou_threshold,
         device=device,
         warmup=warmup,
+        seed=seed,
     )

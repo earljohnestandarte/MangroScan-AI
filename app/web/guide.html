@@ -344,8 +344,8 @@
           <article class="step"><span class="step-number">Pipeline</span><strong>Combined analysis</strong><p>Detect every tree, classify each crop, aggregate species, and annotate the media.</p></article>
         </div>
         <div class="two-up">
-          <article class="card"><span class="tag">Detector</span><h3>best.onnx</h3><p>ONNX Runtime · 640 × 640 input · confidence filtering and class-aware NMS.</p></article>
-          <article class="card"><span class="tag">Classifier</span><h3>best.pt</h3><p>PyTorch / Ultralytics · 224 × 224 input · three supported mangrove species.</p></article>
+          <article class="card"><span class="tag">Segmenter</span><h3>models/yolo26_mangrove_seg.pt</h3><p>PyTorch / Ultralytics YOLO26-Seg · bounding boxes, segmentation polygons, and dynamic species labels.</p></article>
+          <article class="card"><span class="tag">Optional Classifier</span><h3>CLASSIFICATION_MODEL_PATH</h3><p>Optional secondary PyTorch classifier checkpoint for single-tree crop refinement.</p></article>
         </div>
       </section>
 
@@ -505,8 +505,11 @@ print(result["tree_count"], result["species_summary"])</code></pre>
             <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
             <tbody>
               <tr><td>API_KEYS</td><td>empty</td><td>Comma-separated valid API keys; empty fails closed.</td></tr>
-              <tr><td>DETECTION_MODEL_PATH</td><td>best.onnx</td><td>ONNX detector checkpoint path.</td></tr>
-              <tr><td>CLASSIFICATION_MODEL_PATH</td><td>best.pt</td><td>PyTorch classifier checkpoint path.</td></tr>
+              <tr><td>DETECTION_MODEL_PATH</td><td>models/yolo26_mangrove_seg.pt</td><td>YOLO26 instance segmentation / detection checkpoint path.</td></tr>
+              <tr><td>CLASSIFICATION_MODEL_PATH</td><td>optional</td><td>Optional secondary PyTorch species classifier checkpoint path.</td></tr>
+              <tr><td>CONF_THRESHOLD</td><td>0.65</td><td>Threshold below which detections require manual verification.</td></tr>
+              <tr><td>RETRY_LIMIT</td><td>3</td><td>Maximum consecutive retry attempts for failed jobs.</td></tr>
+              <tr><td>TOLERANCE</td><td>0.05</td><td>Allowed confidence variance across repeated runs.</td></tr>
               <tr><td>DETECTION_CONFIDENCE_THRESHOLD</td><td>0.25</td><td>Minimum detector score.</td></tr>
               <tr><td>DETECTION_IOU_THRESHOLD</td><td>0.45</td><td>NMS overlap threshold.</td></tr>
               <tr><td>MAX_UPLOAD_SIZE_MB</td><td>250</td><td>Hard streamed-upload size limit.</td></tr>

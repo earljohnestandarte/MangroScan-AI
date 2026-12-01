@@ -18,19 +18,26 @@ from app.storage.base import ResultStore
 
 class FakeDetector:
     input_size = [640, 640]
-    runtime = "ONNX Runtime"
-    version = "test"
-    providers = ["CPUExecutionProvider"]
+    runtime = "PyTorch (YOLO26 Instance Segmentation)"
+    architecture = "YOLO26 Instance Segmentation"
+    task = "segment"
+    version = "8.4.108"
+    providers = []
     names = {0: "Mangrove_Trunk"}
 
     def detect(self, image: np.ndarray) -> list[Detection]:
         height, width = image.shape[:2]
+        x2 = min(20, width)
+        y2 = min(20, height)
         return [
             Detection(
-                bbox=BoundingBox(2, 2, min(20, width), min(20, height)),
+                bbox=BoundingBox(2, 2, x2, y2),
                 confidence=0.91,
                 class_id=0,
                 class_name="Mangrove_Trunk",
+                segmentation_polygon=((2.0, 2.0), (float(x2), 2.0), (float(x2), float(y2)), (2.0, float(y2))),
+                bbox_normalized=(2.0 / width, 2.0 / height, x2 / width, y2 / height),
+                is_non_mangrove=False,
             )
         ]
 
@@ -107,7 +114,9 @@ def make_client(
 
 
 def encoded_image() -> bytes:
-    image = np.full((32, 48, 3), 120, dtype=np.uint8)
+    x = np.linspace(40, 200, 128, dtype=np.uint8)
+    channel = np.tile(x, (128, 1))
+    image = np.stack([channel, np.flipud(channel), np.full_like(channel, 110)], axis=-1)
     success, data = cv2.imencode(".jpg", image)
     assert success
     return data.tobytes()
@@ -498,11 +507,13 @@ def test_tree_detection_mode_without_classifier(tmp_path: Path) -> None:
         def model_information(self) -> dict[str, Any]:
             return {
                 "detection": {
-                    "name": "best (2).pt",
+                    "name": "yolo26_mangrove_seg.pt",
                     "loaded": True,
                     "input_size": [640, 640],
-                    "runtime": "PyTorch (Ultralytics YOLO)",
-                    "model_version": "test",
+                    "runtime": "PyTorch (YOLO26 Instance Segmentation)",
+                    "architecture": "YOLO26 Instance Segmentation",
+                    "task": "segment",
+                    "model_version": "8.4.108",
                     "providers": [],
                     "classes": ["mangrove_canopy"],
                     "error": None,
@@ -545,8 +556,13 @@ def test_tree_detection_mode_without_classifier(tmp_path: Path) -> None:
             files={"file": ("tree.jpg", encoded_image(), "image/jpeg")},
         )
         assert ana_res.status_code == 200
-        assert ana_res.json()["tree_count"] == 1
-        assert "Mangrove Trunk" in ana_res.json()["species_summary"]
+        body = ana_res.json()
+        assert body["tree_count"] == 1
+        assert body["frame_width"] == 128
+        assert body["frame_height"] == 128
+        assert len(body["detections"][0]["segmentation_polygon"]) == 4
+        assert body["detections"][0]["bbox_normalized"] is not None
+        assert "Mangrove Trunk" in body["species_summary"]
 
         cls_res = client.post(
             "/api/v1/classification/image",
@@ -555,4 +571,29 @@ def test_tree_detection_mode_without_classifier(tmp_path: Path) -> None:
         )
         assert cls_res.status_code == 503
         assert cls_res.json()["error"]["code"] == "model_unavailable"
+
+
+def test_unsuitable_images_fail_with_ai_001_message(tmp_path: Path) -> None:
+    client, _ = make_client(tmp_path)
+    dark = np.zeros((128, 128, 3), dtype=np.uint8)
+    ok_dark, dark_bytes = cv2.imencode(".jpg", dark)
+    assert ok_dark
+
+    tiny = np.full((24, 24, 3), 120, dtype=np.uint8)
+    ok_tiny, tiny_bytes = cv2.imencode(".jpg", tiny)
+    assert ok_tiny
+
+    flat = np.full((128, 128, 3), 120, dtype=np.uint8)
+    ok_flat, flat_bytes = cv2.imencode(".jpg", flat)
+    assert ok_flat
+
+    with client:
+        for name, payload in [("dark.jpg", dark_bytes.tobytes()), ("tiny.jpg", tiny_bytes.tobytes()), ("flat.jpg", flat_bytes.tobytes())]:
+            res = client.post(
+                "/api/v1/analyze/image",
+                headers={"X-API-Key": "test-key"},
+                files={"file": (name, payload, "image/jpeg")},
+            )
+            assert res.status_code == 422, f"{name}: {res.text}"
+            assert "Analysis cannot be performed on this image." in res.json()["error"]["message"]
 

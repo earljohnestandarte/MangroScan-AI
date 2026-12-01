@@ -59,7 +59,15 @@ class DetectionService:
         timestamp = datetime.now(UTC)
         output_path: Path | None = None
         try:
-            image = decode_image(path)
+            image = decode_image(
+                path,
+                min_width=self.settings.min_image_width,
+                min_height=self.settings.min_image_height,
+                min_brightness=self.settings.min_image_brightness,
+                max_brightness=self.settings.max_image_brightness,
+                min_contrast=self.settings.min_image_contrast,
+            )
+            frame_height, frame_width = image.shape[:2]
             deadline = started + self.settings.image_timeout_seconds
             detections = self.detect(image)
             check_deadline(deadline, "Image detection timed out")
@@ -74,6 +82,8 @@ class DetectionService:
                 request_id=request_id,
                 processing_time_ms=duration,
                 tree_count=len(detections),
+                frame_width=frame_width,
+                frame_height=frame_height,
                 detections=self.response_detections(detections),
                 annotated_image=f"/outputs/images/{output_name}",
             )
@@ -230,7 +240,12 @@ class DetectionService:
                     x2=item.bbox.x2,
                     y2=item.bbox.y2,
                 ),
-                confidence=item.confidence,
+                bbox_normalized=list(item.bbox_normalized) if item.bbox_normalized else None,
+                segmentation_polygon=[[pt[0], pt[1]] for pt in item.segmentation_polygon],
+                confidence=min(1.0, max(0.0, float(item.confidence))),
+                class_id=item.class_id,
+                class_name=item.class_name,
+                is_non_mangrove=item.is_non_mangrove,
             )
             for index, item in enumerate(detections, start=1)
         ]

@@ -1,6 +1,6 @@
 # MangroScan Inference API
 
-Production-oriented FastAPI service that runs mangrove tree detection and counting (bundled with `best (2).pt` Ultralytics YOLO detector) with optional secondary species classification. Models are loaded and warmed once during application startup; request processing reuses the loaded detector and runtime sessions.
+Production-oriented FastAPI service that runs mangrove canopy instance segmentation, bounding-box localization, and multi-class species analysis (bundled with `models/yolo26_mangrove_seg.pt` Ultralytics YOLO26-Seg checkpoint) with optional secondary species classification. Models are loaded and warmed once during application startup; request processing reuses the loaded model and runtime sessions.
 
 ## Features
 
@@ -26,7 +26,7 @@ Copy-Item .env.example .env
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The service defaults to loading `best (2).pt` as the primary tree detection and counting model (`mangrove_canopy`). If a secondary species classification checkpoint (`CLASSIFICATION_MODEL_PATH`) is not provided, the service operates in dedicated **Tree Detection & Counting Mode**:
+The service defaults to loading `models/yolo26_mangrove_seg.pt` as the primary YOLO26 instance segmentation and species detection model (`Avicennia`, `Bruguiera`, `Ceriops`, `Mangrove crown`, `Nypa fruticans`, `Rhizophora`, `Sonneratia`, and non-mangrove exclusion classes read dynamically from `model.names`). If a secondary species classification checkpoint (`CLASSIFICATION_MODEL_PATH`) is not provided, the service uses the integrated multi-class segmentation predictions directly:
 - `POST /api/v1/detection/image` and `POST /api/v1/detection/video` detect, count, and annotate trees.
 - `POST /api/v1/analyze/image` and `POST /api/v1/analyze/video` return full detection counts, coordinates, and bounding box summaries labeled with the detected canopy class.
 - `POST /api/v1/classification/...` endpoints cleanly report 503 if species classification is not configured.

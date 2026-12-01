@@ -13,9 +13,24 @@ def draw_annotations(
     frame_number: int | None = None,
 ) -> np.ndarray:
     output = image.copy()
+    mask_layer = output.copy()
+    has_masks = False
     height, width = output.shape[:2]
     scale = max(0.45, min(width, height) / 1200)
     thickness = max(1, round(scale * 2))
+
+    for item in detections:
+        color = species_color(item.species.class_id)
+        poly = item.detection.segmentation_polygon
+        if len(poly) >= 3:
+            pts = np.array(poly, dtype=np.int32).reshape((-1, 1, 2))
+            cv2.fillPoly(mask_layer, [pts], color)
+            cv2.polylines(output, [pts], isClosed=True, color=color, thickness=max(1, thickness))
+            has_masks = True
+
+    if has_masks:
+        cv2.addWeighted(mask_layer, 0.25, output, 0.75, 0, output)
+
     for item in detections:
         box = item.detection.bbox
         color = species_color(item.species.class_id)
@@ -41,16 +56,31 @@ def draw_detection_annotations(
     frame_number: int | None = None,
 ) -> np.ndarray:
     output = image.copy()
+    mask_layer = output.copy()
+    has_masks = False
     height, width = output.shape[:2]
     scale = max(0.45, min(width, height) / 1200)
     thickness = max(1, round(scale * 2))
+
+    for detection in detections:
+        color = species_color(detection.class_id)
+        if len(detection.segmentation_polygon) >= 3:
+            pts = np.array(detection.segmentation_polygon, dtype=np.int32).reshape((-1, 1, 2))
+            cv2.fillPoly(mask_layer, [pts], color)
+            cv2.polylines(output, [pts], isClosed=True, color=color, thickness=max(1, thickness))
+            has_masks = True
+
+    if has_masks:
+        cv2.addWeighted(mask_layer, 0.25, output, 0.75, 0, output)
+
     for detection in detections:
         box = detection.bbox
-        color = (34, 139, 34)
+        color = species_color(detection.class_id)
         cv2.rectangle(output, (box.x1, box.y1), (box.x2, box.y2), color, thickness)
+        display_name = detection.class_name.replace("_", " ").strip() or "Mangrove"
         draw_label(
             output,
-            f"Mangrove {detection.confidence:.2f}",
+            f"{display_name} {detection.confidence:.2f}",
             box.x1,
             box.y1,
             color,

@@ -17,6 +17,9 @@ class Detection:
     confidence: float
     class_id: int
     class_name: str
+    segmentation_polygon: tuple[tuple[float, float], ...] = ()
+    bbox_normalized: tuple[float, float, float, float] | None = None
+    is_non_mangrove: bool = False
 
 
 @dataclass(frozen=True, slots=True)

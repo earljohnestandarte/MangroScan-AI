@@ -68,10 +68,14 @@ class InferencePipeline:
             ClassifiedDetection(
                 detection=detection,
                 species=SpeciesPrediction(
-                    name=detection.class_name.replace("_", " ").title()
+                    name=(
+                        detection.class_name.replace("_", " ").title()
+                        if "_" in detection.class_name
+                        else detection.class_name
+                    )
                     if detection.class_name
                     else "Mangrove Canopy",
-                    confidence=detection.confidence,
+                    confidence=min(1.0, max(0.0, float(detection.confidence))),
                     class_id=detection.class_id,
                 ),
             )
@@ -85,7 +89,15 @@ class InferencePipeline:
         timestamp = datetime.now(UTC)
         output_path: Path | None = None
         try:
-            image = decode_image(path)
+            image = decode_image(
+                path,
+                min_width=self.settings.min_image_width,
+                min_height=self.settings.min_image_height,
+                min_brightness=self.settings.min_image_brightness,
+                max_brightness=self.settings.max_image_brightness,
+                min_contrast=self.settings.min_image_contrast,
+            )
+            frame_height, frame_width = image.shape[:2]
             deadline = started + self.settings.image_timeout_seconds
             classified = self.analyze(image)
             check_deadline(deadline, "Image analysis timed out")
@@ -101,6 +113,8 @@ class InferencePipeline:
                 request_id=request_id,
                 processing_time_ms=duration,
                 tree_count=len(classified),
+                frame_width=frame_width,
+                frame_height=frame_height,
                 detections=self.response_detections(classified),
                 species_summary=summary,
                 annotated_image=f"/outputs/images/{output_name}",
@@ -272,10 +286,15 @@ class InferencePipeline:
                     x2=item.detection.bbox.x2,
                     y2=item.detection.bbox.y2,
                 ),
-                confidence=item.detection.confidence,
+                bbox_normalized=list(item.detection.bbox_normalized) if item.detection.bbox_normalized else None,
+                segmentation_polygon=[[pt[0], pt[1]] for pt in item.detection.segmentation_polygon],
+                confidence=min(1.0, max(0.0, float(item.detection.confidence))),
+                class_id=item.detection.class_id,
+                class_name=item.detection.class_name,
+                is_non_mangrove=item.detection.is_non_mangrove,
                 species=SpeciesResponse(
                     name=item.species.name,
-                    confidence=item.species.confidence,
+                    confidence=min(1.0, max(0.0, float(item.species.confidence))),
                 ),
             )
             for index, item in enumerate(detections, start=1)

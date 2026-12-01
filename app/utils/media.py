@@ -64,14 +64,44 @@ async def save_upload(
         await upload.close()
 
 
-def decode_image(path: Path) -> np.ndarray:
+def decode_image(
+    path: Path,
+    *,
+    min_width: int = 64,
+    min_height: int = 64,
+    min_brightness: float = 12.0,
+    max_brightness: float = 250.0,
+    min_contrast: float = 2.5,
+) -> np.ndarray:
     try:
         data = np.fromfile(path, dtype=np.uint8)
         image = cv2.imdecode(data, cv2.IMREAD_COLOR)
     except Exception as exc:
-        raise InvalidMediaError("The uploaded image could not be decoded") from exc
+        raise InvalidMediaError("Analysis cannot be performed on this image.") from exc
     if image is None or image.size == 0:
-        raise InvalidMediaError("The uploaded image is corrupt or invalid")
+        raise InvalidMediaError("Analysis cannot be performed on this image.")
+
+    height, width = image.shape[:2]
+    if width < min_width or height < min_height:
+        raise InvalidMediaError(
+            f"Analysis cannot be performed on this image. Resolution ({width}x{height}) is below minimum {min_width}x{min_height}."
+        )
+
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    mean_luma = float(np.mean(gray))
+    std_luma = float(np.std(gray))
+    if mean_luma < min_brightness:
+        raise InvalidMediaError(
+            f"Analysis cannot be performed on this image. Image is too dark (mean brightness {mean_luma:.1f})."
+        )
+    if mean_luma > max_brightness:
+        raise InvalidMediaError(
+            f"Analysis cannot be performed on this image. Image is overexposed (mean brightness {mean_luma:.1f})."
+        )
+    if std_luma < min_contrast:
+        raise InvalidMediaError(
+            "Analysis cannot be performed on this image. Insufficient visual contrast or uniform blank frame."
+        )
     return image
 
 

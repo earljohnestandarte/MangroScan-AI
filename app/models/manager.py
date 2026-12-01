@@ -27,6 +27,7 @@ class ModelManager:
                 providers=self.settings.onnx_provider_values,
                 device=self.settings.torch_device,
                 warmup=self.settings.model_warmup,
+                seed=self.settings.inference_seed,
             )
             logger.info("Detection model loaded from %s", self.settings.detection_model_path)
         except Exception as exc:
@@ -78,7 +79,9 @@ class ModelManager:
                 "name": self.settings.detection_model_path.name,
                 "loaded": detector is not None,
                 "input_size": detector.input_size if detector else None,
-                "runtime": detector.runtime if detector else "PyTorch / ONNX",
+                "runtime": detector.runtime if detector else "PyTorch (YOLO26 Instance Segmentation)",
+                "architecture": getattr(detector, "architecture", "YOLO26 Instance Segmentation") if detector else None,
+                "task": getattr(detector, "task", "segment") if detector else None,
                 "model_version": detector.version if detector else None,
                 "providers": getattr(detector, "providers", []) if detector else [],
                 "classes": list(detector.names.values()) if detector else [],
@@ -93,11 +96,21 @@ class ModelManager:
                 "runtime": (
                     classifier.runtime
                     if classifier
-                    else "Disabled (Tree detection & counting mode)"
+                    else (
+                        f"Integrated Multi-Class ({self.settings.detection_model_path.name})"
+                        if detector and len(getattr(detector, "names", {})) > 1
+                        else "Disabled (Tree detection & counting mode)"
+                    )
                 ),
-                "model_version": classifier.version if classifier else None,
+                "architecture": "Integrated Segmentation Classifier" if detector and len(getattr(detector, "names", {})) > 1 and classifier is None else (getattr(detector, "architecture", None) if classifier else None),
+                "task": "classify" if classifier else (getattr(detector, "task", None) if detector and len(getattr(detector, "names", {})) > 1 else None),
+                "model_version": classifier.version if classifier else (detector.version if detector and len(getattr(detector, "names", {})) > 1 else None),
                 "device": classifier.device if classifier else self.settings.torch_device,
-                "classes": list(classifier.names.values()) if classifier else [],
+                "classes": list(classifier.names.values()) if classifier else (
+                    [name for name in detector.names.values() if "non mangrove" not in name.lower() and "non-mangrove" not in name.lower()]
+                    if detector and len(getattr(detector, "names", {})) > 1
+                    else []
+                ),
                 "error": self.errors.get("classification"),
             },
         }

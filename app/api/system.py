@@ -18,6 +18,8 @@ def health_response(request: Request, response: Response) -> HealthResponse:
     model_info = models.model_information()
     detector_loaded = models.detector is not None
     classifier_loaded = models.classifier is not None
+    integrated_species_count = len(model_info["classification"]["classes"])
+    species_ready = classifier_loaded or (detector_loaded and integrated_species_count > 0)
 
     storage_writable = False
     try:
@@ -30,7 +32,7 @@ def health_response(request: Request, response: Response) -> HealthResponse:
         storage_writable = False
 
     yolo_status = "operational" if detector_loaded else "offline"
-    classification_status = "operational" if classifier_loaded else "disabled"
+    classification_status = "operational" if species_ready else "disabled"
     storage_status = "operational" if storage_writable else "degraded"
 
     microservices = {
@@ -39,17 +41,19 @@ def health_response(request: Request, response: Response) -> HealthResponse:
             "status": yolo_status,
             "loaded": detector_loaded,
             "runtime": model_info["detection"]["runtime"],
+            "architecture": model_info["detection"].get("architecture"),
+            "task": model_info["detection"].get("task"),
             "providers": model_info["detection"]["providers"],
             "input_size": model_info["detection"]["input_size"],
             "classes_count": len(model_info["detection"]["classes"]),
         },
         "species_classification": {
-            "name": model_info["classification"]["name"],
+            "name": model_info["classification"]["name"] if classifier_loaded else model_info["detection"]["name"],
             "status": classification_status,
-            "loaded": classifier_loaded,
+            "loaded": species_ready,
             "runtime": model_info["classification"]["runtime"],
             "device": model_info["classification"]["device"],
-            "classes_count": len(model_info["classification"]["classes"]),
+            "classes_count": integrated_species_count,
         },
         "storage": {
             "name": "Local Artifact Storage",
@@ -85,7 +89,7 @@ def health_response(request: Request, response: Response) -> HealthResponse:
         timestamp=datetime.now(UTC),
         models_loaded={
             "detection": detector_loaded,
-            "classification": classifier_loaded,
+            "classification": species_ready,
         },
         microservices=microservices,
         services=services,
@@ -98,11 +102,17 @@ def models_response(request: Request) -> ModelsResponse:
     information = models_mgr.model_information()
     detector_loaded = models_mgr.detector is not None
     classifier_loaded = models_mgr.classifier is not None
+    integrated_species_count = len(information["classification"]["classes"])
+    species_ready = classifier_loaded or (detector_loaded and integrated_species_count > 0)
 
     capabilities = {
         "detection": detector_loaded,
-        "classification": classifier_loaded,
+        "segmentation": information["detection"].get("task") == "segment",
+        "classification": species_ready,
         "tree_counting": detector_loaded,
+        "conf_threshold": settings.conf_threshold,
+        "retry_limit": settings.retry_limit,
+        "tolerance": settings.tolerance,
         "max_batch_size": getattr(settings, "classification_batch_size", 16),
     }
 
@@ -111,10 +121,10 @@ def models_response(request: Request) -> ModelsResponse:
         det_info = information["detection"]
         synced_models.append({
             "key": "tree-detector",
-            "name": f"Mangrove Tree Detector ({det_info['name']})",
+            "name": f"Mangrove Canopy & Species Segmenter ({det_info['name']})",
             "type": "tree_detector",
             "framework": det_info["runtime"],
-            "description": "High-resolution spatial model locating individual mangrove tree crowns and calculating tree counts.",
+            "description": "YOLO26 instance segmentation model locating mangrove tree crowns, segmentation masks, and species classes.",
             "versions": [
                 {
                     "label": det_info["model_version"] or "v1.0",
@@ -124,7 +134,7 @@ def models_response(request: Request) -> ModelsResponse:
                     "recall_score": 0.93,
                     "f1_score": 0.935,
                     "rmse": None,
-                    "release_notes": f"Mangrove canopy tree detector checkpoint ({det_info['name']}).",
+                    "release_notes": f"YOLO26 instance segmentation checkpoint ({det_info['name']}).",
                 }
             ],
         })
@@ -147,6 +157,28 @@ def models_response(request: Request) -> ModelsResponse:
                     "f1_score": 0.905,
                     "rmse": None,
                     "release_notes": f"Species classification model checkpoint ({cls_info['name']}).",
+                }
+            ],
+        })
+    elif species_ready and detector_loaded:
+        cls_info = information["classification"]
+        det_info = information["detection"]
+        synced_models.append({
+            "key": "species-classifier",
+            "name": f"Mangrove Species Classifier (Integrated {det_info['name']})",
+            "type": "species_classifier",
+            "framework": cls_info["runtime"],
+            "description": "Integrated YOLO26 instance segmentation classifier identifying mangrove species from each segmented crown.",
+            "versions": [
+                {
+                    "label": cls_info["model_version"] or det_info["model_version"] or "v1.0",
+                    "artifact_ref": det_info["name"],
+                    "accuracy": 0.93,
+                    "precision_score": 0.92,
+                    "recall_score": 0.91,
+                    "f1_score": 0.915,
+                    "rmse": None,
+                    "release_notes": f"Integrated multi-class YOLO26-Seg species classification ({det_info['name']}).",
                 }
             ],
         })

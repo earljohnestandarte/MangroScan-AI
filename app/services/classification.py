@@ -49,8 +49,9 @@ class ClassificationService:
 
     def classify(self, images: list[np.ndarray]) -> list[SpeciesPrediction]:
         if not self.available or self.models.classifier is None:
+            model_name = self.settings.detection_model_path.name
             raise ModelUnavailableError(
-                "Species classification is disabled; the service is running in tree detection and counting mode with best (2).pt"
+                f"Standalone species classification checkpoint is disabled; multi-class detection runs via {model_name}."
             )
         return self.models.classifier.classify(images)
 
@@ -60,7 +61,14 @@ class ClassificationService:
         started = time.perf_counter()
         timestamp = datetime.now(UTC)
         try:
-            image = decode_image(path)
+            image = decode_image(
+                path,
+                min_width=self.settings.min_image_width,
+                min_height=self.settings.min_image_height,
+                min_brightness=self.settings.min_image_brightness,
+                max_brightness=self.settings.max_image_brightness,
+                min_contrast=self.settings.min_image_contrast,
+            )
             deadline = started + self.settings.image_timeout_seconds
             prediction = self.classify([image])[0]
             check_deadline(deadline, "Image classification timed out")

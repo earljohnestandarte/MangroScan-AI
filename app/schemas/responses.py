@@ -21,14 +21,24 @@ class SpeciesResponse(BaseModel):
 class DetectionResponse(BaseModel):
     id: int
     bbox: BoundingBoxResponse
+    bbox_normalized: list[float] | None = None
+    segmentation_polygon: list[list[float]] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
+    class_id: int | None = None
+    class_name: str | None = None
+    is_non_mangrove: bool = False
     species: SpeciesResponse
 
 
 class TreeDetectionResponse(BaseModel):
     id: int
     bbox: BoundingBoxResponse
+    bbox_normalized: list[float] | None = None
+    segmentation_polygon: list[list[float]] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
+    class_id: int | None = None
+    class_name: str | None = None
+    is_non_mangrove: bool = False
 
 
 class ImagePredictionResponse(BaseModel):
@@ -57,6 +67,8 @@ class ImagePredictionResponse(BaseModel):
     request_id: str
     processing_time_ms: float
     tree_count: int
+    frame_width: int | None = None
+    frame_height: int | None = None
     detections: list[DetectionResponse]
     species_summary: dict[str, int]
     annotated_image: str
@@ -89,6 +101,8 @@ class DetectionImageResponse(BaseModel):
     request_id: str
     processing_time_ms: float
     tree_count: int
+    frame_width: int | None = None
+    frame_height: int | None = None
     detections: list[TreeDetectionResponse]
     annotated_image: str
 
@@ -147,6 +161,8 @@ class ModelComponentInfo(BaseModel):
     loaded: bool
     input_size: list[int] | None
     runtime: str
+    architecture: str | None = None
+    task: str | None = None
     model_version: str | None
     classes: list[str]
     error: str | None = None
