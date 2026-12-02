@@ -52,6 +52,8 @@ def prepare(args):
         angles.extend((yaw, pitch) for pitch in (-35, 35) for yaw in (0, 120, 240))
     views, diagnostics, seen = [], [], set()
     for source in inputs["sources"]:
+        if args.sources and source["file"] not in args.sources:
+            continue
         if not source["views"] or source["station_id"] in seen:
             continue
         seen.add(source["station_id"])
@@ -206,6 +208,29 @@ def percentiles(values):
     return [float(v) for v in np.percentile(values, [10, 50, 90])] if values else None
 
 
+def unregistered_support(p, model, db_path, by_name):
+    """Count directly matched reconstructed points available to seed each missing rig pose."""
+    with p.Database.open(db_path) as db:
+        names = {image.image_id: image.name for image in db.read_all_images()}
+        ids, geometries = db.read_two_view_geometries()
+    registered = set(model.reg_image_ids())
+    station = {i: by_name[name]["station_id"] for i, name in names.items()}
+    active = {station[i] for i in registered}
+    candidates = {item: set() for item in set(station.values()) - active}
+    for pair_id, geometry in zip(ids, geometries, strict=True):
+        a, b = p.pair_id_to_image_pair(pair_id)
+        if (a in registered) == (b in registered):
+            continue
+        matches = geometry.inlier_matches
+        if b in registered:
+            a, b, matches = b, a, matches[:, ::-1]
+        for known, _ in matches:
+            point = model.image(a).point2D(int(known))
+            if point.has_point3D():
+                candidates[station[b]].add(point.point3D_id)
+    return {key: len(points) for key, points in sorted(candidates.items())}
+
+
 def export_model(model, folder, by_name):
     folder.mkdir()
     model.update_point_3d_errors()
@@ -220,7 +245,7 @@ def export_model(model, folder, by_name):
         pose = image.cam_from_world().inverse().matrix().tolist() + [[0, 0, 0, 1]]
         poses.append({
             "view": image.name, "station_id": station, "world_from_camera": pose,
-            "point_observations": image.num_points3D(),
+            "point_observations": image.num_points3D,
         })
     write_json(folder / "poses.json", {
         "frame_id": "reconstruction_raw", "unit": "unscaled",
@@ -245,6 +270,11 @@ def export_model(model, folder, by_name):
                 angles.append(float(np.degrees(np.arccos(np.clip(dot, -1, 1)))))
     separations = [np.linalg.norm(a[0] - b[0]) for a, b in combinations(centers.values(), 2)]
     maximum = max(separations, default=0)
+    center_ratio = None
+    if len(centers) >= 3 and maximum:
+        positions = np.array([items[0] for items in centers.values()])
+        singular_values = np.linalg.svd(positions - positions.mean(axis=0), compute_uv=False)
+        center_ratio = float(singular_values[1] / singular_values[0])
     return {
         "model": folder.name, "registered_panoramas": len(centers),
         "registered_perspective_images": len(poses), "triangulated_points": len(track_sizes),
@@ -258,6 +288,7 @@ def export_model(model, folder, by_name):
         "relative_pairwise_baselines_p10_p50_p90": (
             percentiles([distance / maximum for distance in separations]) if maximum else None
         ),
+        "station_center_second_to_first_singular_value_ratio": center_ratio,
         "max_within_rig_center_difference_unscaled": max(
             (float(np.linalg.norm(item - items[0]))
              for items in centers.values() for item in items), default=0,
@@ -281,13 +312,15 @@ def xfeat_matches(p, db_path, args, pairs, verification):
         for name, db_image in images.items():
             image = cv2.imread(str(args.output / "images" / name))
             mask = cv2.imread(str(args.output / "masks" / (name + ".png")), cv2.IMREAD_GRAYSCALE)
-            result = model.detectAndCompute(cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
-                                            top_k=args.features)[0]
+            rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            result = model.detectAndCompute(model.parse_input(rgb), top_k=args.features)[0]
             xy = result["keypoints"].cpu().numpy().astype(np.float32)
             x, y = np.round(xy).astype(int).T
             x = x.clip(0, mask.shape[1] - 1)
             y = y.clip(0, mask.shape[0] - 1)
-            inside = mask[y, x] != 0
+            support = cv2.erode(mask, np.ones((25, 25), dtype=np.uint8),
+                                borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            inside = support[y, x] != 0
             points = xy[inside] + 0.5
             coordinates[name] = points.astype(np.float64)
             db.update_keypoints(db_image.image_id, points)
@@ -295,7 +328,7 @@ def xfeat_matches(p, db_path, args, pairs, verification):
         for index, (a, b) in enumerate(pairs, start=1):
             if min(len(descriptors[a]), len(descriptors[b])) < verification.min_num_inliers:
                 continue
-            i, j = model.match(descriptors[a], descriptors[b], min_cossim=0.75)
+            i, j = model.match(descriptors[a], descriptors[b], min_cossim=0.82)
             if len(i) >= verification.min_num_inliers:
                 matches = torch.stack((i, j), dim=1).cpu().numpy().astype(np.uint32)
                 first, second = images[a], images[b]
@@ -309,7 +342,8 @@ def xfeat_matches(p, db_path, args, pairs, verification):
             if index % 500 == 0:
                 print(f"XFeat matched {index}/{len(pairs)} pairs", flush=True)
     return {
-        "method": "XFeat mutual nearest neighbors", "minimum_cosine": 0.75,
+        "method": "XFeat mutual nearest neighbors", "minimum_cosine": 0.82,
+        "feature_mask_erosion_px": 12,
         "weights_sha256": digest(weights), "torch_version": str(torch.__version__),
         "device": str(model.dev),
     }
@@ -377,8 +411,14 @@ def run(args):
     sparse_dir = args.output / "colmap"
     sparse_dir.mkdir()
     models = p.incremental_mapping(db_path, args.output / "images", sparse_dir, options=options)
-    results = [export_model(model, args.output / f"model-{index}", by_name)
-               for index, model in models.items()]
+    results = [
+        export_model(model, args.output / f"model-{index}", by_name) | {
+            "direct_pnp_candidate_points_by_missing_station": unregistered_support(
+                p, model, db_path, by_name,
+            ),
+        }
+        for index, model in models.items()
+    ]
     write_json(args.output / "sparse-report.json", {
         "pycolmap": p.__version__, "models": results,
         "initial_angle_deg": args.initial_angle, "initial_inliers": args.initial_inliers,
@@ -392,6 +432,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--layout", choices=("cube", "overlap"), default="overlap")
     parser.add_argument("--poles", action="store_true")
+    parser.add_argument("--sources", nargs="+", help="Restrict the experiment to named DNGs")
     parser.add_argument("--size", type=int, default=640)
     parser.add_argument("--fov", type=float, default=90)
     parser.add_argument("--overlap-raw", type=int, default=720)

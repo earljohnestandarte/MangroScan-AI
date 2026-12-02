@@ -3,6 +3,7 @@ import tifffile
 
 from app.spatial.dng import cfa_rgb
 from app.spatial.feasibility import components, cross_station_pairs, render, rotation
+from app.spatial.rig_pose import fit_seed, score_pose
 
 
 def test_exact_cfa_output_preserves_channels_and_16_bit_range(tmp_path):
@@ -47,3 +48,18 @@ def test_exhaustive_pairs_exclude_all_rig_siblings():
     assert len(pairs) == 12
     assert all(a.split("/")[1] != b.split("/")[1] for a, b in pairs)
     assert components("abcd", [("a", "b"), ("b", "c")]) == [["a", "b", "c"], ["d"]]
+
+
+def test_rig_pose_from_one_view_projects_into_held_out_slot():
+    rng = np.random.default_rng(42)
+    xyz = rng.uniform([-2, -2, 4], [2, 2, 8], (30, 3))
+    seed = {"focal_pixels": 300, "size": 640, "rig_from_camera_rotation": rotation(0, 0)}
+    other = seed | {"rig_from_camera_rotation": rotation(25, 10)}
+    expected_t = np.array([0.2, -0.3, 0.6])
+    seed_points = xyz + expected_t
+    seed_pixels = seed_points[:, :2] / seed_points[:, 2:] * 300 + 320
+    pose = fit_seed(xyz[:16], seed_pixels[:16], seed)
+    assert pose is not None
+    second_points = (xyz[16:] + expected_t) @ other["rig_from_camera_rotation"]
+    second_pixels = second_points[:, :2] / second_points[:, 2:] * 300 + 320
+    assert np.max(score_pose(xyz[16:], second_pixels, other, pose)) < 1e-3
