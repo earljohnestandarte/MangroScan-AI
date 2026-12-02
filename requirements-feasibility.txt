@@ -1,0 +1,2 @@
+-r requirements-spatial.txt
+pycolmap==4.1.0

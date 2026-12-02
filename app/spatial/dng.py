@@ -51,7 +51,7 @@ def projection(tags):
     return "fisheye" if "fisheye" in lens else "unknown"
 
 
-def cfa_rgb(page, max_width):
+def cfa_rgb(page, max_width, *, target=False):
     """Sample complete RGGB cells with bounded memory, retaining the full raster extent."""
     pattern = page.tags.get(33422)
     if not (
@@ -61,6 +61,21 @@ def cfa_rgb(page, max_width):
         raise ValueError("Unsupported CFA layout or encoding")
     raw = page.asarray(out="memmap")
     height, width = raw.shape
+    if target:
+        output_width = min(max_width, width // 2)
+        output_height = min(height // 2, max(1, round(height * output_width / width)))
+        x = 2 * np.floor((np.arange(output_width) + 0.5) * (width // 2) / output_width)
+        y = 2 * np.floor((np.arange(output_height) + 0.5) * (height // 2) / output_height)
+        x, y = x.astype(np.intp)[None, :], y.astype(np.intp)[:, None]
+        rgb = np.empty((output_height, output_width, 3), dtype=np.uint16)
+        for start in range(0, output_height, 128):
+            rows = y[start:start + 128]
+            rgb[start:start + 128, :, 0] = raw[rows, x]
+            rgb[start:start + 128, :, 1] = (
+                (raw[rows, x + 1].astype(np.uint32) + raw[rows + 1, x]) // 2
+            )
+            rgb[start:start + 128, :, 2] = raw[rows + 1, x + 1]
+        return rgb, None
     step = max(2, 2 * math.ceil(width / (2 * max_width)))
     x = slice(0, width - 1, step)
     y = slice(0, height - 1, step)
@@ -146,18 +161,24 @@ def hash_segments(stream, page):
     return checksum.hexdigest()
 
 
-def convert(path, row, output, width, verified_panorama):
+def convert(path, row, output, width, verified_panorama, *, target=False):
     with tifffile.TiffFile(path) as source:
         raw = next(page for page in pages(source.pages) if int(page.photometric) == 32803)
-        linear, step = cfa_rgb(raw, width)
-    peak = max(1, np.percentile(linear, 99))
-    rgb = (np.sqrt(np.clip(linear / peak, 0, 1)) * 255).astype(np.uint8)
+        linear, step = cfa_rgb(raw, width, target=target)
+    sample_step = max(1, linear.shape[1] // 1024) if target else 1
+    peak = max(1, np.percentile(linear[::sample_step, ::sample_step], 99))
+    if target:
+        lut = (np.sqrt(np.clip(np.arange(65536) / peak, 0, 1)) * 255).astype(np.uint8)
+        rgb = lut[linear]
+    else:
+        rgb = (np.sqrt(np.clip(linear / peak, 0, 1)) * 255).astype(np.uint8)
     linear_name = f"{row['sha256']}-linear.tiff"
     tifffile.imwrite(output / linear_name, linear.astype(np.uint16), photometric="rgb")
     row["linear_rgb"] = {
         "file": linear_name, "sha256": digest(output / linear_name),
         "width": linear.shape[1], "height": linear.shape[0],
         "cfa_stride": step, "color_space": "uncalibrated camera RGB",
+        "sampling": "nearest_complete_bayer_cell" if target else "integer_stride",
     }
     views = []
     products = [(rgb, None, None)]
@@ -213,10 +234,15 @@ def run(args):
             station = rasters.setdefault(raw_hash, path.name)
             row["identical_raw_to"] = station if station != path.name else None
             row["station_id"] = f"candidate-{station}"
-            if not duplicate and len(thumbnails) < args.convert:
+            selected = getattr(args, "files", None)
+            if (
+                not duplicate and len(thumbnails) < args.convert
+                and (selected is None or path.name in selected)
+            ):
                 try:
                     row["views"], thumbnail = convert(
                         path, row, args.output, args.width, args.verified_panorama,
+                        target=getattr(args, "target_width", False),
                     )
                     row["similar_view_candidates"] = [
                         name for name, other in thumbnails.items()
@@ -267,13 +293,17 @@ def main():
     parser.add_argument("--max-pixels", type=int, default=320_000_000)
     parser.add_argument("--convert", type=int, default=0, help="Maximum RGB conversions")
     parser.add_argument("--width", type=int, default=2048)
+    parser.add_argument("--target-width", action="store_true",
+                        help="Sample nearest complete CFA cells to reach the requested width")
+    parser.add_argument("--files", nargs="+", help="Convert only these DNG basenames")
     parser.add_argument("--verified-panorama", action="store_true",
                         help="Confirm full spherical coverage for XMP-declared panoramas")
     args = parser.parse_args()
     if min(args.max_files, args.max_bytes, args.max_pixels) < 1:
         parser.error("Resource limits must be positive")
-    if not 16 <= args.width <= 4096 or args.convert < 0:
-        parser.error("Width must be 16–4096 and conversion count must be nonnegative")
+    limit = 8192 if args.target_width else 4096
+    if not 16 <= args.width <= limit or args.convert < 0:
+        parser.error(f"Width must be 16–{limit} and conversion count must be nonnegative")
     print(json.dumps(run(args), indent=2))
 
 
