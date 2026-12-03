@@ -5,11 +5,14 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.security.api_key import require_api_key
+from app.spatial.association import scene_observations
 from app.spatial.e57 import ingest
+from app.spatial.sam_prompt import Sam2PromptService
 from app.spatial.trees import GrowthModelRegistry, SpatialRepository
 
 router = APIRouter(prefix="/spatial", tags=["Spatial intelligence"])
@@ -29,11 +32,53 @@ class TreeSelection(BaseModel):
     notes: str | None = Field(default=None, max_length=4000)
 
 
+class AssistedTreeSelection(BaseModel):
+    seed_m: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    scan_indices: list[int] | None = None
+    max_height_m: float = Field(default=15.0, ge=1.0, le=40.0)
+    crown_radius_m: float = Field(default=2.5, ge=0.3, le=8.0)
+    image_prompt_id: str | None = Field(default=None, pattern=r"^prompt-[A-Za-z0-9]+$")
+    allow_ambiguous: bool = False
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class ImagePrompt(BaseModel):
+    scan_index: int = Field(ge=0)
+    face: Literal["f", "r", "b", "l", "u", "d"]
+    positive_points_px: list[list[float]] = Field(default_factory=list, max_length=20)
+    negative_points_px: list[list[float]] = Field(default_factory=list, max_length=20)
+    box_px: list[float] | None = Field(default=None, min_length=4, max_length=4)
+
+
+class LinkImagePrompt(BaseModel):
+    scene_id: str
+    prompt_id: str = Field(pattern=r"^prompt-[a-f0-9]{12}$")
+
+
+class TreeRefinement(BaseModel):
+    operation: Literal["add", "remove"]
+    center_m: list[float] = Field(min_length=3, max_length=3)
+    radius_m: float = Field(default=0.2, ge=0.01, le=5.0)
+    scan_indices: list[int] | None = None
+    allow_ambiguous: bool = False
+
+
+class TreeSplit(BaseModel):
+    center_m: list[float] = Field(min_length=3, max_length=3)
+    radius_m: float = Field(default=0.5, ge=0.01, le=5.0)
+
+
+class TreeMerge(BaseModel):
+    source_tree_ids: list[str] = Field(min_length=1, max_length=20)
+
+
 class TreeUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=4000)
     validation_status: (
         Literal[
             "manually_segmented_unverified",
+            "assisted_segmentation_unverified",
+            "manually_refined_unverified",
             "operator_verified",
             "rejected",
         ]
@@ -49,14 +94,28 @@ class SpeciesAssignment(BaseModel):
 class HeightRequest(BaseModel):
     base_endpoint_m: list[float] | None = Field(default=None, min_length=3, max_length=3)
     top_endpoint_m: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    coverage_reviewed: bool = False
 
 
 class DiameterRequest(BaseModel):
-    height_above_base_m: float = Field(default=1.3, ge=0.1, le=5.0)
+    height_above_base_m: float | None = Field(default=None, ge=0.1, le=5.0)
+    elevation_m: float | None = Field(default=None, allow_inf_nan=False)
+    search_sections: bool = False
 
 
 def repository(request: Request) -> SpatialRepository:
-    return SpatialRepository(request.app.state.settings.spatial_dir)
+    return request.app.state.spatial_repository
+
+
+def sam_service(request: Request) -> Sam2PromptService:
+    service = getattr(request.app.state, "spatial_sam", None)
+    if service is None:
+        settings = request.app.state.settings
+        service = Sam2PromptService(
+            settings.spatial_sam_model_path.resolve(), device=settings.spatial_sam_device
+        )
+        request.app.state.spatial_sam = service
+    return service
 
 
 def _processing_path(root: Path, dataset_id: str) -> Path:
@@ -135,6 +194,16 @@ async def scenes(dataset_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(404, "Dataset or scene manifest was not found") from None
 
 
+@router.get("/datasets/{dataset_id}/scenes/{scene_id}/tree-observations")
+def tree_observations(dataset_id: str, scene_id: str, request: Request) -> dict[str, Any]:
+    try:
+        return scene_observations(repository(request), dataset_id, scene_id)
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(404, "Scene or required E57 assets were not found") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.get("/datasets/{dataset_id}/point-cloud")
 async def point_cloud(dataset_id: str, request: Request) -> dict[str, Any]:
     try:
@@ -158,6 +227,59 @@ async def trees(dataset_id: str, request: Request) -> dict[str, Any]:
         return {"trees": repository(request).trees(dataset_id)}
     except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Dataset was not found") from None
+
+
+@router.get("/datasets/{dataset_id}/tree-instances-preview")
+async def tree_instances_preview(dataset_id: str, request: Request) -> dict[str, Any]:
+    try:
+        return repository(request).preview_instances(dataset_id)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Dataset or tree memberships were not found") from None
+
+
+@router.get("/datasets/{dataset_id}/sam-status")
+async def sam_status(dataset_id: str, request: Request) -> dict[str, Any]:
+    try:
+        repository(request).dataset(dataset_id)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Dataset was not found") from None
+    service = sam_service(request)
+    return {
+        "available": service.available(),
+        "model": service.model_path.name,
+        "device": service.device,
+        "purpose": "prompted operator assistance on original E57 cubemap images",
+    }
+
+
+@router.post("/datasets/{dataset_id}/image-prompts", dependencies=[Depends(require_api_key)])
+async def create_image_prompt(
+    dataset_id: str, body: ImagePrompt, request: Request
+) -> dict[str, Any]:
+    try:
+        return sam_service(request).prompt(
+            repository(request).dataset_path(dataset_id), **body.model_dump()
+        )
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset was not found") from None
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/datasets/{dataset_id}/image-prompts/{prompt_id}/preview")
+async def image_prompt_preview(dataset_id: str, prompt_id: str, request: Request) -> Response:
+    try:
+        dataset = repository(request).dataset_path(dataset_id)
+        if not prompt_id.startswith("prompt-") or not prompt_id[7:].isalnum():
+            raise ValueError("Invalid prompt id")
+        path = dataset / "segmentation-prompts" / f"{prompt_id}.jpg"
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        return FileResponse(path, media_type="image/jpeg")
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Image prompt preview was not found") from None
 
 
 @router.get("/datasets/{dataset_id}/export")
@@ -189,12 +311,59 @@ async def create_tree(dataset_id: str, body: TreeSelection, request: Request) ->
         raise HTTPException(422, str(exc)) from exc
 
 
+@router.post(
+    "/datasets/{dataset_id}/trees/assisted-segmentation",
+    dependencies=[Depends(require_api_key)],
+)
+async def create_segmented_tree(
+    dataset_id: str, body: AssistedTreeSelection, request: Request
+) -> dict[str, Any]:
+    try:
+        return repository(request).create_segmented_tree(dataset_id, **body.model_dump())
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset or image prompt was not found") from None
+    except ValueError as exc:
+        status = (
+            409
+            if any(
+                message in str(exc)
+                for message in ("overlaps existing", "cross-station duplicate", "already linked")
+            )
+            else 422
+        )
+        raise HTTPException(status, str(exc)) from exc
+
+
 @router.get("/datasets/{dataset_id}/trees/{tree_id}")
 async def get_tree(dataset_id: str, tree_id: str, request: Request) -> dict[str, Any]:
     try:
         return repository(request).tree(dataset_id, tree_id)
     except (KeyError, FileNotFoundError, ValueError):
         raise HTTPException(404, "Tree was not found") from None
+
+
+@router.post(
+    "/datasets/{dataset_id}/trees/{tree_id}/image-observations",
+    dependencies=[Depends(require_api_key)],
+)
+def link_image_observation(
+    dataset_id: str, tree_id: str, body: LinkImagePrompt, request: Request
+) -> dict[str, Any]:
+    repo = repository(request)
+    try:
+        repo.tree(dataset_id, tree_id)
+        checked = scene_observations(
+            repo, dataset_id, body.scene_id, candidate_prompt=body.prompt_id
+        )
+        accepted = checked["observations"]
+        if len(accepted) != 1 or accepted[0]["tree_id"] != tree_id:
+            raise HTTPException(409, "The mask lacks unique visible E57 support for this tree")
+        repo.link_image_observation(dataset_id, accepted[0])
+        return accepted[0]
+    except (KeyError, FileNotFoundError):
+        raise HTTPException(404, "Tree, scene, or prompt was not found") from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.patch("/datasets/{dataset_id}/trees/{tree_id}", dependencies=[Depends(require_api_key)])
@@ -211,6 +380,55 @@ async def update_tree(
 
 
 @router.post(
+    "/datasets/{dataset_id}/trees/{tree_id}/refine", dependencies=[Depends(require_api_key)]
+)
+async def refine_tree(
+    dataset_id: str, tree_id: str, body: TreeRefinement, request: Request
+) -> dict[str, Any]:
+    try:
+        return repository(request).refine_tree(dataset_id, tree_id, **body.model_dump())
+    except KeyError:
+        raise HTTPException(404, "Tree was not found") from None
+    except ValueError as exc:
+        raise HTTPException(409 if "assigned" in str(exc) else 422, str(exc)) from exc
+
+
+@router.post(
+    "/datasets/{dataset_id}/trees/{tree_id}/split", dependencies=[Depends(require_api_key)]
+)
+async def split_tree(
+    dataset_id: str, tree_id: str, body: TreeSplit, request: Request
+) -> dict[str, Any]:
+    try:
+        original, created = repository(request).split_tree(dataset_id, tree_id, **body.model_dump())
+        return {"original": original, "created": created}
+    except KeyError:
+        raise HTTPException(404, "Tree was not found") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post(
+    "/datasets/{dataset_id}/trees/{tree_id}/merge", dependencies=[Depends(require_api_key)]
+)
+async def merge_trees(
+    dataset_id: str, tree_id: str, body: TreeMerge, request: Request
+) -> dict[str, Any]:
+    try:
+        return repository(request).merge_trees(dataset_id, tree_id, body.source_tree_ids)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.delete("/datasets/{dataset_id}/trees/{tree_id}", dependencies=[Depends(require_api_key)])
+async def remove_tree(dataset_id: str, tree_id: str, request: Request) -> dict[str, Any]:
+    try:
+        return repository(request).remove_tree(dataset_id, tree_id)
+    except KeyError:
+        raise HTTPException(404, "Tree was not found") from None
+
+
+@router.post(
     "/datasets/{dataset_id}/trees/{tree_id}/measure-height", dependencies=[Depends(require_api_key)]
 )
 async def measure_height(
@@ -222,6 +440,7 @@ async def measure_height(
             tree_id,
             base=body.base_endpoint_m,
             top=body.top_endpoint_m,
+            coverage_reviewed=body.coverage_reviewed,
         )
     except KeyError:
         raise HTTPException(404, "Tree was not found") from None
@@ -233,7 +452,7 @@ async def measure_height(
     "/datasets/{dataset_id}/trees/{tree_id}/measure-diameter",
     dependencies=[Depends(require_api_key)],
 )
-async def measure_diameter(
+def measure_diameter(
     dataset_id: str, tree_id: str, body: DiameterRequest, request: Request
 ) -> dict[str, Any]:
     try:
@@ -241,6 +460,8 @@ async def measure_diameter(
             dataset_id,
             tree_id,
             height_above_base_m=body.height_above_base_m,
+            elevation_m=body.elevation_m,
+            search_sections=body.search_sections,
         )
     except KeyError:
         raise HTTPException(404, "Tree was not found") from None

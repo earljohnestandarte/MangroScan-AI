@@ -14,7 +14,9 @@
 1. Operator seam/roll review of all 14 panoramas in the deployed browser.
 2. Field/plumb confirmation of Z direction and one known metric distance.
 3. Refine the real tree selection in the point-cloud UI and manually verify base/top endpoints.
-4. Validate browser CDN availability or vendor Pannellum/Three.js for offline deployment.
+
+Browser rendering has been exercised against Site 001 with Playwright. Pannellum and Three.js
+are served locally. See `PROGRESS.md` for acceptance results and screenshots.
 
 ## P1
 

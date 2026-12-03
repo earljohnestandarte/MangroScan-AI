@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -22,12 +23,15 @@ from app.core.logging import configure_logging
 from app.middleware.request_context import RequestContextMiddleware
 from app.models.manager import ModelManager
 from app.services.container import ServiceContainer
+from app.spatial.trees import SpatialRepository
 from app.storage.base import ResultStore
 from app.storage.jsonl import JsonLinesResultStore
 
 logger = logging.getLogger(__name__)
 GUIDE_PATH = Path(__file__).parent / "web" / "guide.html"
 SPATIAL_VIEWER_PATH = Path(__file__).parent / "web" / "spatial.html"
+SPATIAL_ASSETS_PATH = SPATIAL_VIEWER_PATH.with_name("spatial-assets")
+SPATIAL_PREVIEW = re.compile(r"(?:cubemaps/scan-\d+-[frblud]\.jpg|point-cloud-preview\.ply)")
 
 
 def create_app(
@@ -74,6 +78,7 @@ def create_app(
         openapi_url="/openapi.json",
     )
     application.state.settings = settings
+    application.state.spatial_repository = SpatialRepository(settings.spatial_dir)
     application.add_middleware(RequestContextMiddleware)
     cors_origins = settings.cors_origin_values or [
         "http://localhost:5173",
@@ -163,14 +168,30 @@ def create_app(
             headers={
                 "Cache-Control": "no-cache",
                 "Content-Security-Policy": (
-                    "default-src 'self'; style-src 'self' 'unsafe-inline' "
-                    "https://cdn.jsdelivr.net; "
-                    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                    "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                    "script-src 'self' 'sha256-5UcD3kApz9VRyPNZjOR9fkogmdXi/93Wxx6qd1t+CMA='; "
                     "img-src 'self' data: blob:; connect-src 'self'; worker-src blob:; "
                     "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
                 ),
                 "X-Content-Type-Options": "nosniff",
             },
+        )
+
+    @application.get("/outputs/spatial/{dataset_id}/{asset:path}", include_in_schema=False)
+    async def spatial_preview(dataset_id: str, asset: str) -> FileResponse:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", dataset_id):
+            raise HTTPException(404, "Spatial preview not found")
+        if not SPATIAL_PREVIEW.fullmatch(asset):
+            raise HTTPException(404, "Spatial preview not found")
+        root = settings.spatial_dir.resolve()
+        dataset = (root / dataset_id).resolve()
+        path = (dataset / asset).resolve()
+        if not dataset.is_relative_to(root) or not path.is_relative_to(dataset):
+            raise HTTPException(404, "Spatial preview not found")
+        if not path.is_file():
+            raise HTTPException(404, "Spatial preview not found")
+        return FileResponse(
+            path, media_type="image/jpeg" if path.suffix == ".jpg" else "application/octet-stream"
         )
 
     application.include_router(v1_router)
@@ -186,9 +207,9 @@ def create_app(
         name="output-videos",
     )
     application.mount(
-        "/outputs/spatial",
-        StaticFiles(directory=str(settings.spatial_dir), check_dir=True),
-        name="output-spatial",
+        "/spatial-assets",
+        StaticFiles(directory=SPATIAL_ASSETS_PATH),
+        name="spatial-assets",
     )
     return application
 

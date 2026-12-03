@@ -4,72 +4,183 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MangroScan Spatial Intelligence</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/spatial-assets/vendor/pannellum.css">
   <style>
-    :root{color-scheme:dark;--bg:#101510;--panel:#192019;--line:#344235;--accent:#a9d36e;--muted:#aab5aa}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f4ef;font:14px/1.45 system-ui,sans-serif}
-    header{height:56px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line)}
-    header strong{font-size:17px}button,input,select{font:inherit;color:inherit;background:#222b22;border:1px solid #465647;border-radius:6px;padding:7px 10px}
-    button{cursor:pointer}button:hover,.active{border-color:var(--accent);color:var(--accent)}
-    main{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:calc(100vh - 56px)}
-    #workspace{position:relative;min-width:0}.view{position:absolute;inset:0;display:none}.view.active{display:block}
-    #panorama,#cloud{width:100%;height:100%}aside{border-left:1px solid var(--line);background:var(--panel);padding:16px;overflow:auto}
-    h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 8px}h2:first-child{margin-top:0}
-    .row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.grow{flex:1}.status{color:var(--muted);font-size:12px;margin:8px 0}
-    #thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}#thumbs button{padding:0;aspect-ratio:1.3;overflow:hidden}#thumbs img{width:100%;height:100%;object-fit:cover}
-    label{display:block;color:var(--muted);font-size:12px;margin-top:8px}label input{display:block;width:100%;margin-top:3px}
-    .card{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}.card.selected{border-color:var(--accent)}
-    .badge{display:inline-block;border-radius:20px;padding:2px 7px;background:#2b382a;color:var(--accent);font-size:11px}
-    #pick{font-family:ui-monospace,monospace}.error{color:#ff9f91}.loading:after{content:' …'}
-    @media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:60vh auto;height:auto}aside{border-left:0;border-top:1px solid var(--line)}}
+    :root {
+      color-scheme: dark;
+      --bg: #101510;
+      --panel: #192019;
+      --line: #465647;
+      --accent: #a9d36e;
+      --muted: #b8c3b8;
+      --error: #ffb4a8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: #f1f4ef; font: 14px/1.45 system-ui, sans-serif; }
+    header { min-height: 56px; display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+    header strong { font-size: 17px; line-height: 1.2; margin-right: 8px; }
+    button, input, select { font: inherit; line-height: 1.4; color: inherit; background: #222b22; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .55; }
+    button:hover:not(:disabled), button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; height: calc(100dvh - 56px); }
+    #workspace { position: relative; min-width: 0; min-height: 0; }
+    .view { position: absolute; inset: 0; }
+    #panorama, #cloud { width: 100%; height: 100%; }
+    #cloud canvas, #thumbs img { display: block; }
+    .viewport-status { position: absolute; z-index: 5; top: 12px; right: 12px; max-width: min(380px, calc(100% - 24px)); padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+    .viewport-status p { margin: 0; }
+    .viewport-status button { margin-top: 8px; }
+    aside { border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow: auto; }
+    h2 { font-size: 14px; line-height: 1.3; margin: 22px 0 8px; }
+    h2:first-child { margin-top: 0; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > *, .grow { min-width: 0; }
+    .grow { flex: 1; }
+    .status, label { color: var(--muted); font-size: 13px; }
+    .status { margin: 8px 0; }
+    .error { color: var(--error); }
+    #thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .scene-thumbnails { margin: 8px 0; }
+    .scene-thumbnails summary { cursor: pointer; color: var(--muted); }
+    .scene-thumbnails[open] #thumbs { margin-top: 8px; }
+    #thumbs button { padding: 0; aspect-ratio: 1.3; overflow: hidden; }
+    #thumbs img { width: 100%; height: 100%; object-fit: cover; }
+    label { display: block; margin: 8px 0 4px; }
+    label input { display: block; width: 100%; margin-top: 4px; }
+    .card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+    .card.selected { border-color: var(--accent); }
+    .card dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 13px; }
+    .card dt { color: var(--muted); }
+    .card dd { margin: 0; }
+    .card .tree-measurements { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+    .tree-measurements dd { overflow-wrap: anywhere; }
+    .card .status { overflow-wrap: anywhere; }
+    #pick { font-family: ui-monospace, monospace; }
+    #createTree, #runPrompt { width: 100%; margin-top: 8px; }
+    #promptCanvas { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #0d110d; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; }
+    .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }
+    .edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+    #cloud { position: relative; }
+    .metric-label { position: absolute; pointer-events: none; transform: translate(8px, -50%);
+      max-width: 190px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 6px; font-size: 13px; }
+    .measurement-panel { margin: 12px 0; }
+    .measurement-panel summary { cursor: pointer; }
+    .measurement-panel button { padding: 6px 10px; }
+    .measurement-check { display: flex; gap: 6px; align-items: center; }
+    .measurement-check input { width: auto; margin: 0; }
+    .panorama-annotations { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+    .panorama-annotations canvas { display: block; width: 100%; height: 100%; }
+    .panorama-tree-label { position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+      white-space: nowrap; padding: 5px 10px; font-size: 12px; background: var(--panel); }
+    .panorama-tree-label::before { content: ""; display: inline-block; width: 7px; height: 7px;
+      border-radius: 50%; margin-right: 6px; background: var(--tree-color); }
+    .panorama-tree-label[aria-pressed="true"] { border-color: var(--tree-color); font-weight: 700; color: inherit; }
+    .overlay-controls { position: absolute; left: 12px; bottom: 12px; z-index: 3; max-width: calc(100% - 24px);
+      background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px 8px; }
+    .overlay-controls label { display: flex; gap: 6px; align-items: center; margin: 0; min-height: 28px; }
+    .overlay-controls label input { margin: 0; width: auto; accent-color: var(--accent); }
+    #overlayOpacity { width: 84px; padding: 0; }
+    #overlayStatus { margin: 2px 0 0; }
+    .panorama-tree-label:focus-visible, .overlay-controls input:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 55dvh auto; height: auto; }
+      aside { border-left: 0; border-top: 1px solid var(--line); }
+      header { flex-wrap: wrap; }
+      header strong { font-size: 15px; }
+    }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
-  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+  <script type="importmap">{"imports":{"three":"/spatial-assets/vendor/three.module.min.js"}}</script>
+  <script defer src="/spatial-assets/viewer.js"></script>
 </head>
 <body>
 <header>
   <strong>MangroScan Spatial</strong>
-  <button id="panoTab" class="active">Panorama</button><button id="cloudTab">Point cloud</button>
+  <button id="panoTab" type="button" aria-pressed="true" aria-controls="panoView">Panorama</button>
+  <button id="cloudTab" type="button" aria-pressed="false" aria-controls="cloudView">Point cloud</button>
   <span class="grow"></span><span id="datasetLabel">site-001</span>
 </header>
 <main>
-  <section id="workspace"><div id="panoView" class="view active"><div id="panorama"></div></div><div id="cloudView" class="view"><div id="cloud"></div></div></section>
+  <section id="workspace" aria-label="Spatial viewer">
+    <div id="panoView" class="view">
+      <div id="panorama"></div>
+      <section class="overlay-controls" aria-label="Panorama overlays">
+        <div class="row">
+          <label><input id="overlayToggle" type="checkbox" checked> Tree overlays</label>
+          <label><input id="overlayLabels" type="checkbox" checked> Labels</label>
+        </div>
+        <label for="overlayOpacity">Opacity <input id="overlayOpacity" type="range" min="0" max="100" value="58">
+          <output id="overlayOpacityValue" for="overlayOpacity">58%</output></label>
+        <p id="overlayStatus" class="status" role="status">Loading tree observations…</p>
+        <button id="overlayRetry" type="button" hidden>Retry tree overlays</button>
+      </section>
+      <div id="panoramaMessage" class="viewport-status" data-state="loading">
+        <p role="status">Starting panorama viewer…</p>
+        <button type="button" hidden>Retry panorama</button>
+      </div>
+    </div>
+    <div id="cloudView" class="view" hidden>
+      <div id="cloud"></div>
+      <div id="cloudMessage" class="viewport-status" data-state="loading">
+        <p role="status">Loading point cloud…</p>
+        <button type="button" hidden>Retry point cloud</button>
+      </div>
+    </div>
+    <noscript>Enable JavaScript and reload to use the spatial viewer.</noscript>
+  </section>
   <aside>
-    <h2>Scene</h2><div class="row"><button id="previous">←</button><select id="scene" class="grow"></select><button id="next">→</button></div><div id="sceneStatus" class="status loading">Loading scenes</div><div id="thumbs"></div>
-    <h2>Tree selection</h2><p class="status">In point-cloud view, click a measured point, adjust the assisted bounding box, then save it as a persistent tree.</p>
-    <div id="pick" class="status">No point selected</div>
-    <div class="row"><label class="grow">XY radius (m)<input id="radius" type="number" value="1.5" min="0.1" step="0.1"></label><label class="grow">Vertical range (m)<input id="height" type="number" value="15" min="0.5" step="0.5"></label></div>
-    <label>API key<input id="apiKey" type="password" autocomplete="off" placeholder="Required to save"></label>
-    <button id="createTree" style="width:100%;margin-top:10px">Create tree from selection</button><div id="treeStatus" class="status"></div>
-    <h2>Trees</h2><div id="trees"></div>
+    <label for="scene">Scan scene</label>
+    <div class="row">
+      <button id="previous" type="button" aria-label="Previous scene" disabled>←</button>
+      <select id="scene" class="grow" disabled></select>
+      <button id="next" type="button" aria-label="Next scene" disabled>→</button>
+    </div>
+    <div id="sceneStatus" class="status" role="status">Loading scenes…</div>
+    <button id="retryScenes" type="button" hidden>Reload scenes</button>
+    <h2>Trees</h2>
+    <div id="treeListStatus" class="status" role="status">Loading trees…</div>
+    <div id="trees"></div>
+    <details class="scene-thumbnails">
+      <summary>Scene thumbnails</summary>
+      <div id="thumbs"></div>
+    </details>
+    <h2>Tree selection</h2>
+    <p class="status">Pick a point on a stem. Horizontal sections and region growing create an editable proposal.</p>
+    <div id="pick" class="status" role="status">No point selected</div>
+    <form id="treeForm">
+      <div class="row">
+        <label class="grow">Crown radius (m)<input id="radius" type="number" value="2.5" min="0.3" max="8" step="0.1" required></label>
+        <label class="grow">Maximum height (m)<input id="height" type="number" value="15" min="1" max="40" step="0.5" required></label>
+      </div>
+      <label><input id="ambiguous" type="checkbox"> Allow explicitly ambiguous overlap</label>
+      <label>API key<input id="apiKey" type="password" autocomplete="off"></label>
+      <button id="createTree" type="submit" disabled>Create assisted segment</button>
+    </form>
+    <div class="edit-grid">
+      <button id="addPoints" type="button" disabled>Add brush</button>
+      <button id="removePoints" type="button" disabled>Remove brush</button>
+      <button id="splitTree" type="button" disabled>Split brush</button>
+      <button id="removeTree" type="button" disabled>Remove tree</button>
+    </div>
+    <label>Brush radius (m)<input id="brushRadius" type="number" value="0.2" min="0.01" max="5" step="0.05"></label>
+    <div class="row"><select id="mergeSource" class="grow"><option value="">Merge another tree…</option></select><button id="mergeTree" type="button" disabled>Merge</button></div>
+    <div id="treeStatus" class="status" role="status"></div>
+    <h2>SAM 2 image prompt</h2>
+    <p class="status">Prompts run on an original cubemap JPEG. Click to add positive/negative points, or drag a box. The mask assists geometry and remains operator-reviewed.</p>
+    <div class="row">
+      <select id="promptFace"><option value="f">Front</option><option value="r">Right</option><option value="b">Back</option><option value="l">Left</option><option value="u">Up</option><option value="d">Down</option></select>
+      <select id="promptMode"><option value="positive">Positive point</option><option value="negative">Negative point</option><option value="box">Bounding box</option></select>
+      <button id="clearPrompt" type="button">Clear</button>
+    </div>
+    <canvas id="promptCanvas" width="512" height="512"></canvas>
+    <button id="runPrompt" type="button">Run SAM 2 prompt</button>
+    <button id="linkPrompt" type="button" hidden>Link mask to selected tree</button>
+    <div id="promptStatus" class="status" role="status"></div>
   </aside>
 </main>
-<script type="module">
-  import * as THREE from 'three';
-  import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-  import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
-  const params=new URLSearchParams(location.search), dataset=params.get('dataset')||'site-001';
-  const api=`/api/v1/spatial/datasets/${encodeURIComponent(dataset)}`, assets=`/outputs/spatial/${encodeURIComponent(dataset)}/`;
-  datasetLabel.textContent=dataset;let scenes=[],sceneIndex=0,pano,picked=null,cloudPoints,selectionBox,renderer,camera,threeScene,pointManifest;
-  const showError=(el,error)=>{el.classList.remove('loading');el.classList.add('error');el.textContent=error.message||String(error)};
-  async function json(url,options){const response=await fetch(url,options);if(!response.ok)throw new Error((await response.text())||response.statusText);return response.json()}
-  function showScene(index){sceneIndex=(index+scenes.length)%scenes.length;const item=scenes[sceneIndex];scene.value=item.scene_id;sceneStatus.classList.remove('loading');sceneStatus.textContent=`${item.scan_name} · ${item.nearby_scenes.length} nearby stations`;
-    if(pano)pano.destroy();pano=pannellum.viewer('panorama',{type:'cubemap',cubeMap:item.pannellum_order.map(x=>assets+x),autoLoad:true,showFullscreenCtrl:true,hotSpots:item.nearby_scenes.map((near,i)=>({pitch:-18,yaw:-130+i*70,type:'scene',text:`${near.distance_m.toFixed(1)} m`,clickHandlerFunc:()=>showScene(scenes.findIndex(x=>x.scene_id===near.scene_id))}))});
-    document.querySelectorAll('#thumbs button').forEach((x,i)=>x.classList.toggle('active',i===sceneIndex));}
-  async function loadScenes(){try{scenes=(await json(`${api}/scenes`)).scenes;scene.innerHTML=scenes.map(x=>`<option value="${x.scene_id}">${x.scan_name}</option>`).join('');thumbs.innerHTML=scenes.map(x=>`<button title="${x.scan_name}"><img loading="lazy" src="${assets+x.cubemap.f}"></button>`).join('');[...thumbs.children].forEach((x,i)=>x.onclick=()=>showScene(i));showScene(0)}catch(e){showError(sceneStatus,e)}}
-  function switchView(cloud){panoView.classList.toggle('active',!cloud);cloudView.classList.toggle('active',cloud);panoTab.classList.toggle('active',!cloud);cloudTab.classList.toggle('active',cloud);if(cloud&&!renderer)initCloud();}
-  panoTab.onclick=()=>switchView(false);cloudTab.onclick=()=>switchView(true);previous.onclick=()=>showScene(sceneIndex-1);next.onclick=()=>showScene(sceneIndex+1);scene.onchange=()=>showScene(scenes.findIndex(x=>x.scene_id===scene.value));
-  async function initCloud(){threeScene=new THREE.Scene();threeScene.background=new THREE.Color(0x101510);camera=new THREE.PerspectiveCamera(55,cloud.clientWidth/cloud.clientHeight,.05,500);camera.up.set(0,0,1);camera.position.set(28,-35,22);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(cloud.clientWidth,cloud.clientHeight);cloud.appendChild(renderer.domElement);const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(2,8,5);controls.update();threeScene.add(new THREE.GridHelper(60,30,0x506050,0x253025).rotateX(Math.PI/2));
-    pointManifest=await json(`${api}/point-cloud`);new PLYLoader().load(assets+pointManifest.asset,geometry=>{geometry.computeBoundingSphere();const material=new THREE.PointsMaterial({size:.045,vertexColors:true,sizeAttenuation:true});cloudPoints=new THREE.Points(geometry,material);threeScene.add(cloudPoints)},undefined,e=>showError(treeStatus,e));
-    const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();raycaster.params.Points.threshold=.18;renderer.domElement.onclick=event=>{const rect=renderer.domElement.getBoundingClientRect();mouse.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(mouse,camera);const hit=cloudPoints&&raycaster.intersectObject(cloudPoints)[0];if(hit){picked=hit.point.clone();pick.textContent=`X ${picked.x.toFixed(2)} · Y ${picked.y.toFixed(2)} · Z ${picked.z.toFixed(2)} m`;drawSelection()}};
-    function resize(){const w=cloud.clientWidth,h=cloud.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}window.addEventListener('resize',resize);(function animate(){requestAnimationFrame(animate);renderer.render(threeScene,camera)})()}
-  }
-  function drawSelection(){if(!picked||!threeScene)return;if(selectionBox)threeScene.remove(selectionBox);const r=+radius.value,h=+height.value,sign=pointManifest?.vertical_direction_sign||1;const geometry=new THREE.BoxGeometry(r*2,r*2,h);const edges=new THREE.EdgesGeometry(geometry);selectionBox=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xa9d36e}));selectionBox.position.set(picked.x,picked.y,picked.z+sign*(h/2-.25));threeScene.add(selectionBox)}radius.oninput=drawSelection;height.oninput=drawSelection;
-  async function loadTrees(){try{const data=await json(`${api}/trees`);trees.innerHTML=data.trees.length?data.trees.map(t=>`<div class="card" data-id="${t.tree_id}"><span class="badge">${t.validation_status}</span><br><strong>${t.tree_id}</strong><div>${t.species.name||'Unknown species'}</div><div>${t.measurements.height?t.measurements.height.value_m+' m · '+t.measurements.height.status:'Height not measured'}</div><button class="measure">Measure height</button></div>`).join(''):'<p class="status">No tree instances yet.</p>';document.querySelectorAll('.measure').forEach(b=>b.onclick=()=>measure(b.parentElement.dataset.id))}catch(e){showError(treeStatus,e)}}
-  function auth(){return {'Content-Type':'application/json','X-API-Key':apiKey.value}}
-  createTree.onclick=async()=>{if(!picked)return showError(treeStatus,new Error('Select a point in the point cloud first.'));const r=+radius.value,h=+height.value,sign=pointManifest?.vertical_direction_sign||1,z2=picked.z+sign*(h-.25),z1=picked.z-sign*.25;const body={bounds_min_m:[picked.x-r,picked.y-r,Math.min(z1,z2)],bounds_max_m:[picked.x+r,picked.y+r,Math.max(z1,z2)],notes:'Assisted bounding-box selection from interactive point cloud'};treeStatus.textContent='Saving selection…';try{const tree=await json(`${api}/trees`,{method:'POST',headers:auth(),body:JSON.stringify(body)});treeStatus.textContent=`Created ${tree.tree_id} from ${tree.point_count.toLocaleString()} points`;loadTrees()}catch(e){showError(treeStatus,e)}};
-  async function measure(id){treeStatus.textContent='Calculating from full-resolution points…';try{const tree=await json(`${api}/trees/${id}/measure-height`,{method:'POST',headers:auth(),body:'{}'});treeStatus.textContent=`Height ${tree.measurements.height.value_m} m (${tree.measurements.height.status})`;loadTrees()}catch(e){showError(treeStatus,e)}}
-  loadScenes();loadTrees();
-</script>
 </body>
 </html>

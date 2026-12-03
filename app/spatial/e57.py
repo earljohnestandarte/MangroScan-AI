@@ -17,13 +17,15 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 FACE_ORDER = ("f", "r", "b", "l", "u", "d")
+# E57 pinhole cameras look along local negative Z.
+CAMERA_FORWARD = np.array([0.0, 0.0, -1.0])
 FACE_DIRECTIONS = {
-    "f": np.array([0.0, 0.0, -1.0]),
-    "r": np.array([-1.0, 0.0, 0.0]),
-    "b": np.array([0.0, 0.0, 1.0]),
-    "l": np.array([1.0, 0.0, 0.0]),
-    "u": np.array([0.0, 1.0, 0.0]),
-    "d": np.array([0.0, -1.0, 0.0]),
+    "f": np.array([0.0, 0.0, 1.0]),
+    "r": np.array([1.0, 0.0, 0.0]),
+    "b": np.array([0.0, 0.0, -1.0]),
+    "l": np.array([-1.0, 0.0, 0.0]),
+    "u": np.array([0.0, -1.0, 0.0]),
+    "d": np.array([0.0, 1.0, 0.0]),
 }
 
 
@@ -113,9 +115,7 @@ def _extract_images(
         scan = scan_by_guid.get(associated)
         if scan is None:
             raise E57IngestionError(f"Image {name!r} references unknown scan {associated}")
-        relative_forward = (
-            _rotation(scan["rotation_wxyz"]).T @ _rotation(q) @ np.array([0.0, 0.0, 1.0])
-        )
+        relative_forward = _rotation(scan["rotation_wxyz"]).T @ _rotation(q) @ CAMERA_FORWARD
         orientation_error = float(
             np.degrees(np.arccos(np.clip(np.dot(relative_forward, FACE_DIRECTIONS[face]), -1, 1)))
         )
@@ -284,7 +284,7 @@ def _process_points(
     vertical_axis = int(np.argmin(axis_ranges))
     upward = np.mean(
         [
-            _rotation(camera["rotation_wxyz"]) @ np.array([0.0, 0.0, 1.0])
+            _rotation(camera["rotation_wxyz"]) @ CAMERA_FORWARD
             for camera in cameras
             if camera["face"] == "u"
         ],
@@ -308,6 +308,7 @@ def _process_points(
         "vertical_axis_evidence": {
             "scanner_trajectory_ranges_m": axis_ranges.tolist(),
             "cubemap_up_mean_world_vector": upward.tolist(),
+            "camera_forward_axis": "-Z",
             "method": (
                 "axis with smallest scanner-height variation; sign from verified "
                 "cubemap up-camera poses"

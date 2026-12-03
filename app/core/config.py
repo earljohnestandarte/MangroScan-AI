@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     spatial_dataset_root: Path = Path("datasets")
     spatial_output_dir: Path | None = None
     spatial_visualization_points: int = Field(default=750_000, ge=10_000)
+    spatial_sam_model_path: Path = Path("sam2.1_t.pt")
+    spatial_sam_device: str = "cpu"
 
     detection_confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     detection_iou_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
