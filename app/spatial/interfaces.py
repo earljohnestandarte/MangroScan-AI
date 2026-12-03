@@ -31,6 +31,13 @@ class DngDecoder(Protocol):
 
 
 @runtime_checkable
+class E57Ingestor(Protocol):
+    """Validate E57 metadata and extract point/image assets without reconstruction."""
+
+    def ingest(self, context: StageContext) -> StageResult: ...
+
+
+@runtime_checkable
 class CameraCalibrator(Protocol):
     """Produce camera models and documented calibration quality statistics."""
 

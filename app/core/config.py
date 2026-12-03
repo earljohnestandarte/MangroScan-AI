@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     detection_model_path: Path = Path("models/yolo26_mangrove_seg.pt")
     classification_model_path: Path | None = None
     output_dir: Path = Path("outputs")
+    spatial_dataset_root: Path = Path("datasets")
+    spatial_output_dir: Path | None = None
+    spatial_visualization_points: int = Field(default=750_000, ge=10_000)
 
     detection_confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     detection_iou_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
@@ -116,8 +119,18 @@ class Settings(BaseSettings):
     def temp_dir(self) -> Path:
         return self.output_dir / ".tmp"
 
+    @property
+    def spatial_dir(self) -> Path:
+        return self.spatial_output_dir or self.output_dir / "spatial"
+
     def ensure_directories(self) -> None:
-        for directory in (self.images_dir, self.videos_dir, self.logs_dir, self.temp_dir):
+        for directory in (
+            self.images_dir,
+            self.videos_dir,
+            self.logs_dir,
+            self.temp_dir,
+            self.spatial_dir,
+        ):
             directory.mkdir(parents=True, exist_ok=True)
 
 

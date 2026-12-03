@@ -139,3 +139,19 @@ python -m pip install -r requirements-dev.txt
 pytest
 ruff check .
 ```
+
+## E57 spatial intelligence
+
+Install the spatial dependencies and ingest the actual Realsee export once:
+
+```powershell
+python -m pip install -r requirements-spatial.txt
+python -m app.spatial.e57 datasets/realsee/site-001/point_cloud.e57 outputs/spatial/site-001
+uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/spatial?dataset=site-001` for synchronized dataset access to the
+panorama and point-cloud views. Mutating tree operations require the existing `X-API-Key` value.
+The original E57/full-resolution scan caches are used for measurements; the binary PLY is only a
+sampled display asset. See `docs/spatial/CURRENT_SCOPE.md` for the authoritative scope and
+scientific safeguards.

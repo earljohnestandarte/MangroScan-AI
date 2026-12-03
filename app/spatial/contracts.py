@@ -55,9 +55,23 @@ class SpatialStage(StrEnum):
     AGE_ESTIMATION = "age_estimation"
     VISUALIZATION = "visualization"
     PUBLISH = "publish"
+    # Direct E57 stages. The older reconstruction stages remain for loading and
+    # resuming legacy DNG manifests, but are not used for new E57 datasets.
+    E57_INGESTION = "e57_ingestion"
+    PANORAMA_EXTRACTION = "panorama_extraction"
+    POINT_CLOUD_PROCESSING = "point_cloud_processing"
 
 
-DEFAULT_STAGE_ORDER: tuple[SpatialStage, ...] = tuple(SpatialStage)
+DEFAULT_STAGE_ORDER: tuple[SpatialStage, ...] = tuple(
+    stage
+    for stage in SpatialStage
+    if stage
+    not in {
+        SpatialStage.E57_INGESTION,
+        SpatialStage.PANORAMA_EXTRACTION,
+        SpatialStage.POINT_CLOUD_PROCESSING,
+    }
+)
 
 DEFAULT_STAGE_DEPENDENCIES: dict[SpatialStage, tuple[SpatialStage, ...]] = {
     SpatialStage.INVENTORY: (),
@@ -78,6 +92,38 @@ DEFAULT_STAGE_DEPENDENCIES: dict[SpatialStage, tuple[SpatialStage, ...]] = {
     SpatialStage.VISUALIZATION: (
         SpatialStage.TREE_SEGMENTATION,
         SpatialStage.STRUCTURAL_MEASUREMENT,
+    ),
+    SpatialStage.PUBLISH: (SpatialStage.VISUALIZATION,),
+}
+
+E57_STAGE_ORDER: tuple[SpatialStage, ...] = (
+    SpatialStage.INVENTORY,
+    SpatialStage.E57_INGESTION,
+    SpatialStage.PANORAMA_EXTRACTION,
+    SpatialStage.POINT_CLOUD_PROCESSING,
+    SpatialStage.TREE_SEGMENTATION,
+    SpatialStage.STRUCTURAL_MEASUREMENT,
+    SpatialStage.SPECIES_FUSION,
+    SpatialStage.AGE_ESTIMATION,
+    SpatialStage.VISUALIZATION,
+    SpatialStage.PUBLISH,
+)
+
+E57_STAGE_DEPENDENCIES: dict[SpatialStage, tuple[SpatialStage, ...]] = {
+    SpatialStage.INVENTORY: (),
+    SpatialStage.E57_INGESTION: (SpatialStage.INVENTORY,),
+    SpatialStage.PANORAMA_EXTRACTION: (SpatialStage.E57_INGESTION,),
+    SpatialStage.POINT_CLOUD_PROCESSING: (SpatialStage.E57_INGESTION,),
+    SpatialStage.TREE_SEGMENTATION: (SpatialStage.POINT_CLOUD_PROCESSING,),
+    SpatialStage.STRUCTURAL_MEASUREMENT: (SpatialStage.TREE_SEGMENTATION,),
+    SpatialStage.SPECIES_FUSION: (SpatialStage.TREE_SEGMENTATION,),
+    SpatialStage.AGE_ESTIMATION: (
+        SpatialStage.STRUCTURAL_MEASUREMENT,
+        SpatialStage.SPECIES_FUSION,
+    ),
+    SpatialStage.VISUALIZATION: (
+        SpatialStage.PANORAMA_EXTRACTION,
+        SpatialStage.POINT_CLOUD_PROCESSING,
     ),
     SpatialStage.PUBLISH: (SpatialStage.VISUALIZATION,),
 }
@@ -118,9 +164,7 @@ class CoordinateReference(ContractModel):
     @model_validator(mode="after")
     def validate_units_and_epsg(self) -> CoordinateReference:
         if self.kind == "geographic" and self.linear_unit != "mixed_degrees_meters":
-            raise ValueError(
-                "A geographic frame must declare mixed degree/degree/meter units"
-            )
+            raise ValueError("A geographic frame must declare mixed degree/degree/meter units")
         if (
             self.kind != "geographic"
             and self.scale_status == "unscaled"
@@ -196,9 +240,7 @@ class StageRecord(ContractModel):
     completed_at: datetime | None = None
     input_artifact_ids: list[str] = Field(default_factory=list)
     output_artifact_ids: list[str] = Field(default_factory=list)
-    parameter_fingerprint: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$"
-    )
+    parameter_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     tool: ToolRecord | None = None
     metrics: dict[str, int | float | str | bool | None] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
@@ -237,9 +279,7 @@ class SpatialJobManifest(ContractModel):
                 artifact.coordinate_frame_id is not None
                 and artifact.coordinate_frame_id not in self.coordinate_frames
             ):
-                raise ValueError(
-                    f"Artifact {key} references an unknown coordinate frame"
-                )
+                raise ValueError(f"Artifact {key} references an unknown coordinate frame")
         return self
 
 
@@ -250,12 +290,19 @@ def new_manifest(
     mission_id: UUID | None = None,
     flight_session_id: UUID | None = None,
 ) -> SpatialJobManifest:
+    is_e57 = any(
+        asset.media_type in {"model/e57", "application/vnd.astm.e57"}
+        or asset.file_name.lower().endswith(".e57")
+        for asset in input_assets
+    )
+    order = E57_STAGE_ORDER if is_e57 else DEFAULT_STAGE_ORDER
+    dependencies = E57_STAGE_DEPENDENCIES if is_e57 else DEFAULT_STAGE_DEPENDENCIES
     stages = {
         stage: StageRecord(
             stage=stage,
-            depends_on=DEFAULT_STAGE_DEPENDENCIES[stage],
+            depends_on=dependencies[stage],
         )
-        for stage in DEFAULT_STAGE_ORDER
+        for stage in order
     }
     return SpatialJobManifest(
         job_id=job_id,

@@ -27,6 +27,7 @@ from app.storage.jsonl import JsonLinesResultStore
 
 logger = logging.getLogger(__name__)
 GUIDE_PATH = Path(__file__).parent / "web" / "guide.html"
+SPATIAL_VIEWER_PATH = Path(__file__).parent / "web" / "spatial.html"
 
 
 def create_app(
@@ -45,9 +46,7 @@ def create_app(
         application.state.models = manager
         if model_manager is None:
             await run_in_threadpool(manager.load)
-        store = result_store or JsonLinesResultStore(
-            settings.logs_dir / "inference-results.jsonl"
-        )
+        store = result_store or JsonLinesResultStore(settings.logs_dir / "inference-results.jsonl")
         services = ServiceContainer.build(settings, manager, store)
         application.state.services = services
         application.state.inference_service = services.analysis
@@ -91,9 +90,7 @@ def create_app(
     )
 
     @application.exception_handler(MangroScanError)
-    async def mangroscan_error_handler(
-        request: Request, exc: MangroScanError
-    ) -> JSONResponse:
+    async def mangroscan_error_handler(request: Request, exc: MangroScanError) -> JSONResponse:
         headers = {"WWW-Authenticate": "ApiKey"} if exc.status_code == 401 else None
         return JSONResponse(
             status_code=exc.status_code,
@@ -158,6 +155,24 @@ def create_app(
             },
         )
 
+    @application.get("/spatial", include_in_schema=False)
+    async def spatial_viewer() -> FileResponse:
+        return FileResponse(
+            SPATIAL_VIEWER_PATH,
+            media_type="text/html",
+            headers={
+                "Cache-Control": "no-cache",
+                "Content-Security-Policy": (
+                    "default-src 'self'; style-src 'self' 'unsafe-inline' "
+                    "https://cdn.jsdelivr.net; "
+                    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                    "img-src 'self' data: blob:; connect-src 'self'; worker-src blob:; "
+                    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
     application.include_router(v1_router)
     application.include_router(router)
     application.mount(
@@ -169,6 +184,11 @@ def create_app(
         "/outputs/videos",
         StaticFiles(directory=str(settings.videos_dir), check_dir=True),
         name="output-videos",
+    )
+    application.mount(
+        "/outputs/spatial",
+        StaticFiles(directory=str(settings.spatial_dir), check_dir=True),
+        name="output-spatial",
     )
     return application
 

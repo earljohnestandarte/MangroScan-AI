@@ -1,2 +1,4 @@
 -r requirements.txt
 tifffile==2025.6.1
+pye57>=0.4.19,<1.0
+scipy>=1.12,<2.0
