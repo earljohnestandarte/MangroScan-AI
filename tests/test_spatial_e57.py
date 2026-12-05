@@ -73,8 +73,8 @@ def test_tree_measurement_respects_negative_vertical_direction(tmp_path: Path) -
 
 def test_age_registry_refuses_unsupported_age_equations() -> None:
     result = GrowthModelRegistry().estimate("Rhizophora apiculata", {})
-    assert result["status"] == "unavailable"
-    assert "verified" in result["reason"]
+    assert result["status"] == "unavailable_due_to_unsupported_species"
+    assert result["value_years"] is None
 
 
 def test_actual_ingestion_manifests_match_source_when_available() -> None:

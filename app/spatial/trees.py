@@ -10,6 +10,8 @@ from typing import Any
 
 import numpy as np
 
+from app.spatial.age import GrowthModelRegistry as GrowthModelRegistry
+from app.spatial.age import growth_model_registry, initial_age_result
 from app.spatial.measurements import (
     connected_returns,
     diameter_section_inliers,
@@ -43,6 +45,24 @@ INSTANCE_COLORS = (
 
 def utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def unknown_species_record() -> dict[str, Any]:
+    return {
+        "scientific_name": None,
+        "common_name": None,
+        "taxonomic_level": "unknown",
+        "identification_method": "unknown",
+        "identification_status": "unknown",
+        "qualitative_confidence": "not_applicable",
+        "visual_evidence": [],
+        "image_references": [],
+        "notes": None,
+        "verification_status": "unidentified",
+        "name": None,
+        "status": "unknown",
+        "source": "unknown",
+    }
 
 
 class SpatialRepository:
@@ -146,12 +166,9 @@ class SpatialRepository:
             "point_count": int(len(xyz)),
             "associated_scan_stations": associated,
             "measured_bounds_m": [xyz.min(axis=0).tolist(), xyz.max(axis=0).tolist()],
-            "species": {"status": "unknown", "name": None, "source": None},
+            "species": unknown_species_record(),
             "measurements": {},
-            "age": {
-                "status": "unavailable",
-                "reason": "No applicable verified species/site growth model has been configured.",
-            },
+            "age": initial_age_result(),
             "validation_status": "manually_segmented_unverified",
             "notes": notes,
         }
@@ -290,12 +307,9 @@ class SpatialRepository:
             "point_count": membership.count,
             "associated_scan_stations": associated,
             "measured_bounds_m": bounds.tolist(),
-            "species": {"status": "unknown", "name": None, "source": None},
+            "species": unknown_species_record(),
             "measurements": {},
-            "age": {
-                "status": "unavailable",
-                "reason": "No applicable verified species/site growth model has been configured.",
-            },
+            "age": initial_age_result(),
             "validation_status": "assisted_segmentation_unverified",
             "lifecycle_status": "active",
             "ambiguous_with": ambiguous_with,
@@ -413,6 +427,7 @@ class SpatialRepository:
         tree["updated_at"] = utc_now()
         tree["validation_status"] = "manually_refined_unverified"
         tree["measurements"] = {}
+        tree["age"] = initial_age_result()
         return tree
 
     def refine_tree(
@@ -604,29 +619,71 @@ class SpatialRepository:
         )
 
     def assign_species(
-        self, dataset_id: str, tree_id: str, name: str | None, source: str
+        self,
+        dataset_id: str,
+        tree_id: str,
+        name: str | None = None,
+        source: str = "manual",
+        *,
+        assignment: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             trees = self.trees(dataset_id)
             for tree in trees:
                 if tree["tree_id"] == tree_id:
+                    if assignment is None:
+                        assignment = {
+                            "scientific_name": name,
+                            "common_name": None,
+                            "taxonomic_level": "species" if name else "unknown",
+                            "identification_method": {
+                                "manual": "manual_visual_assessment",
+                                "field_record": "expert_confirmed_identification",
+                                "aerial_association": "verified_aerial_association",
+                            }.get(source, source),
+                            "identification_status": "provisional" if name else "unknown",
+                            "qualitative_confidence": "low" if name else "not_applicable",
+                            "visual_evidence": [],
+                            "image_references": [],
+                            "notes": None,
+                            "verification_status": "unverified" if name else "unidentified",
+                        }
+                    scientific_name = assignment.get("scientific_name")
                     tree["species"] = {
-                        "status": "assigned" if name else "unknown",
-                        "name": name,
+                        **assignment,
+                        "name": scientific_name,
+                        "status": "assigned" if scientific_name else "unknown",
                         "source": source,
+                        "assigned_at": utc_now(),
                     }
-                    tree["age"] = {
-                        "status": "unavailable",
-                        "reason": (
-                            "No applicable verified species/site growth model has been configured."
-                        ),
-                    }
+                    tree["age"] = growth_model_registry.estimate(
+                        tree["species"], tree.get("measurements", {})
+                    )
+                    tree["age"]["calculated_at"] = utc_now()
                     tree["updated_at"] = utc_now()
                     self._write(
                         self.dataset_path(dataset_id) / "trees.json",
-                        {"schema_version": "1.0.0", "trees": trees},
+                        {"schema_version": "3.0.0", "trees": trees},
                     )
                     return tree
+        raise KeyError(tree_id)
+
+    def recalculate_age(self, dataset_id: str, tree_id: str) -> dict[str, Any]:
+        with self._lock:
+            trees = self.trees(dataset_id)
+            for tree in trees:
+                if tree["tree_id"] != tree_id:
+                    continue
+                tree["age"] = growth_model_registry.estimate(
+                    tree.get("species"), tree.get("measurements", {})
+                )
+                tree["age"]["calculated_at"] = utc_now()
+                tree["updated_at"] = utc_now()
+                self._write(
+                    self.dataset_path(dataset_id) / "trees.json",
+                    {"schema_version": "3.0.0", "trees": trees},
+                )
+                return tree["age"]
         raise KeyError(tree_id)
 
     def _measurement_context(self, dataset_id, tree, xyz, scans, frame):
@@ -671,6 +728,10 @@ class SpatialRepository:
             },
             "measured_at": utc_now(),
         }
+        tree["age"] = growth_model_registry.estimate(
+            tree.get("species"), tree.get("measurements", {})
+        )
+        tree["age"]["calculated_at"] = utc_now()
         tree["updated_at"] = utc_now()
         self._write(
             self.dataset_path(dataset_id) / "trees.json",
@@ -820,14 +881,19 @@ class SpatialRepository:
                 and tree.get("membership")
                 and "section_source_rows" not in result
             ):
-                inliers = diameter_section_inliers(stem, result["center_m"], result["radius_m"], axis)
+                inliers = diameter_section_inliers(
+                    stem, result["center_m"], result["radius_m"], axis
+                )
                 rows, _, _ = nearest_surface(xyz, stem[inliers], 0)
                 member = self.tree_membership(dataset_id, tree)
                 load_order = np.argsort(member.scan_ids, kind="stable")
                 station_ids = member.scan_ids[load_order[rows]]
                 source_rows = member.point_indices[load_order[rows]]
                 result["section_source_rows"] = [
-                    {"scan_index": int(station), "point_indices": source_rows[station_ids == station].tolist()}
+                    {
+                        "scan_index": int(station),
+                        "point_indices": source_rows[station_ids == station].tolist(),
+                    }
                     for station in np.unique(station_ids)
                 ]
             return self._save_measurement(
@@ -915,23 +981,3 @@ def load_selection(
     if not selected:
         return np.empty((0, 3), dtype=np.float32), []
     return np.concatenate(selected), associated
-
-
-class GrowthModelRegistry:
-    """Only explicitly verified, cited models may be registered and evaluated."""
-
-    def __init__(self) -> None:
-        self.models: dict[str, dict[str, Any]] = {}
-
-    def list_models(self) -> list[dict[str, Any]]:
-        return list(self.models.values())
-
-    def estimate(self, species: str | None, measurements: dict[str, Any]) -> dict[str, Any]:
-        if not species or species not in self.models:
-            return {
-                "status": "unavailable",
-                "reason": "No applicable verified species/site growth model has been configured.",
-            }
-        # Model execution is deliberately unavailable until a model is registered
-        # with a verified citation, units, range, and applicability metadata.
-        return {"status": "unavailable", "reason": "Registered model evaluation is not enabled."}

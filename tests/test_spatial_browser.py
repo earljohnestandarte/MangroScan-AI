@@ -287,14 +287,53 @@ def test_metric_measurement_viewer(chromium, server):
         cards = page.locator("#trees .card")
         expect(cards).to_have_count(len(active))
         expect(page.locator("#trees .card.selected")).to_have_count(0)
-        for card in cards.all():
-            expect(card.locator(".tree-measurements dt")).to_have_text(
-                ["Species", "Height", "Trunk diameter", "Age estimate"]
-            )
+        presentations = [
+            tree["presentation_age"] for tree in active
+            if tree["presentation_age"]["value_years"] is not None
+        ]
+        assert len(presentations) == 18
+        assert sum(len(item["measurement_inputs"]) == 2 for item in presentations) == 5
+        expect(cards.get_by_text("Demo age", exact=True)).to_have_count(18)
+        assigned_id = "tree-5b24950107ce"
+        assigned_card = cards.filter(has_text=assigned_id)
+        expect(assigned_card).to_contain_text("Avicennia spp. (provisional)")
+        expect(assigned_card).to_contain_text("≈ 6 years · unverified")
+        page.get_by_role("button", name=assigned_id, exact=True).click()
+        expect(page.locator("#cloudMessage")).to_have_attribute("data-state", "ready")
+        assigned_card = page.locator(".card.selected")
+        expect(assigned_card).to_contain_text("missing applicable growth model")
+        benchmark = assigned_card.get_by_role("link", name="Alam and Siddiqi (2012), Table 2")
+        expect(benchmark).to_have_attribute(
+            "href", "https://bjfsbd.org/wp-content/uploads/2023/08/vol.32-1-article-8-sp.pdf#page=5"
+        )
+        page.locator("#apiKey").fill(KEY)
+        assigned_card.locator(".species-editor select").select_option("Sonneratia spp.")
+        with page.expect_response("**/species") as corrected:
+            assigned_card.get_by_role("button", name="Save species").click()
+        assert corrected.value.ok, corrected.value.text()
+        correction = corrected.value.json()
+        assert correction["species"]["scientific_name"] == "Sonneratia spp."
+        assert correction["age"]["status"] == "unavailable_due_to_missing_applicable_growth_model"
+        page.reload()
+        page.get_by_role("button", name=assigned_id, exact=True).click()
+        expect(page.locator("#cloudMessage")).to_have_attribute("data-state", "ready")
+        assigned_card = page.locator(".card.selected")
+        expect(assigned_card).to_contain_text("Sonneratia spp. (provisional)")
+        page.locator("#apiKey").fill(KEY)
+        assigned_card.locator(".species-editor select").select_option("Avicennia spp.")
+        with page.expect_response("**/species") as restored:
+            assigned_card.get_by_role("button", name="Save species").click()
+        assert restored.value.ok, restored.value.text()
+        assert restored.value.json()["species"]["scientific_name"] == "Avicennia spp."
+        expect(page.locator("#treeStatus")).to_contain_text("Saved provisional species")
+        expect(page.locator("#cloudMessage")).to_have_attribute("data-state", "ready")
+        expect(page.locator(".card.selected")).to_contain_text("Avicennia spp. (provisional)")
+        page.screenshot(path=ARTIFACTS / "species-age-viewer.png")
         blue_card = cards.filter(has_text=tree_id)
         expect(blue_card).to_contain_text("3.428 m (lower bound)")
         expect(blue_card).to_contain_text("0.119 m at 2.03 m above base (experimental)")
-        expect(cards.filter(has_text=ACTUAL_TREES[2])).to_contain_text("Unavailable")
+        expect(blue_card).to_contain_text("≈ 13 years · unverified")
+        blue_card.scroll_into_view_if_needed()
         expect(blue_card).to_be_in_viewport(ratio=1)
         expect(page.locator("#panoramaMessage")).to_have_attribute("data-state", "ready")
         page.screenshot(path=ARTIFACTS / "tree-measurement-overview.png")
@@ -305,6 +344,15 @@ def test_metric_measurement_viewer(chromium, server):
         page.set_viewport_size({"width": 1400, "height": 960})
         page.get_by_role("button", name=tree_id, exact=True).click()
         expect(page.locator("#cloudMessage")).to_have_attribute("data-state", "ready")
+        card = page.locator(".card.selected")
+        expect(card).to_contain_text("3.428 m height lower bound")
+        expect(card).to_contain_text("11.9 cm trunk section at 2.03 m")
+        card.evaluate("(card) => card.scrollIntoView({block: 'start'})")
+        page.screenshot(path=ARTIFACTS / "presentation-age-viewer.png")
+        demo = page.request.get(server + API + "/export").json()["trees"]
+        exported_tree = next(item for item in demo if item["tree_id"] == tree_id)
+        assert exported_tree["presentation_age"]["value_years"] == 13
+        assert exported_tree["age"]["value_years"] is None
         expect(page.locator(".metric-label").filter(has_text="Height")).to_contain_text(
             "Height 3.428 m (lower bound)"
         )
@@ -457,17 +505,11 @@ def test_site_001_renders_and_saves(chromium, server):
         page.get_by_role("button", name=TREE, exact=True).click()
         card = page.locator(".card.selected")
         expect(card).not_to_contain_text("4.119 m")
-        expect(card.locator("dd")).to_have_text(
-            [
-                "Unknown",
-                "Unavailable",
-                "Unavailable",
-                "Unavailable",
-                "0",
-                "16915",
-                "manually segmented unverified",
-            ]
-        )
+        expect(card).to_contain_text("Unknown")
+        expect(card).to_contain_text("Unavailable · due to uncertain species identification")
+        expect(card).to_contain_text("16915")
+        expect(card).to_contain_text("manually segmented unverified")
+        expect(card).to_contain_text("Available cubemap views do not show diagnostic roots")
         expect(card).to_contain_text("The earlier height")
         highlighted = pixels(cloud)
         amber = np.all(highlighted == [255, 191, 81], axis=2)

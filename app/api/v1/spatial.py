@@ -10,13 +10,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.security.api_key import require_api_key
+from app.spatial.age import growth_model_registry, with_presentation_age
 from app.spatial.association import scene_observations
 from app.spatial.e57 import ingest
 from app.spatial.sam_prompt import Sam2PromptService
-from app.spatial.trees import GrowthModelRegistry, SpatialRepository
+from app.spatial.trees import SpatialRepository
 
 router = APIRouter(prefix="/spatial", tags=["Spatial intelligence"])
-growth_models = GrowthModelRegistry()
 
 
 class RegisterDataset(BaseModel):
@@ -88,7 +88,24 @@ class TreeUpdate(BaseModel):
 
 class SpeciesAssignment(BaseModel):
     name: str | None = Field(default=None, max_length=200)
-    source: Literal["manual", "field_record", "aerial_association"] = "manual"
+    scientific_name: str | None = Field(default=None, max_length=200)
+    common_name: str | None = Field(default=None, max_length=200)
+    taxonomic_level: Literal["species", "genus", "unknown"] = "unknown"
+    identification_method: Literal[
+        "manual_visual_assessment",
+        "expert_confirmed_identification",
+        "verified_aerial_association",
+        "unknown",
+    ] = "manual_visual_assessment"
+    identification_status: Literal["provisional", "confirmed", "unknown"] = "provisional"
+    qualitative_confidence: Literal["high", "medium", "low", "not_applicable"] = "low"
+    visual_evidence: list[str] = Field(default_factory=list, max_length=20)
+    image_references: list[str] = Field(default_factory=list, max_length=20)
+    notes: str | None = Field(default=None, max_length=4000)
+    verification_status: Literal[
+        "unverified", "operator_verified", "field_verified", "unidentified"
+    ] = "unverified"
+    source: Literal["manual", "field_record", "aerial_association", "unknown"] = "manual"
 
 
 class HeightRequest(BaseModel):
@@ -221,10 +238,46 @@ async def validation(dataset_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/datasets/{dataset_id}/trees")
-async def trees(dataset_id: str, request: Request) -> dict[str, Any]:
+async def trees(
+    dataset_id: str,
+    request: Request,
+    species: str | None = None,
+    age_available: bool | None = None,
+    sort_by: Literal["tree_id", "species", "height", "age"] = "tree_id",
+    descending: bool = False,
+) -> dict[str, Any]:
     try:
         repository(request).dataset(dataset_id)
-        return {"trees": repository(request).trees(dataset_id)}
+        records = repository(request).trees(dataset_id)
+        if species:
+            wanted = species.casefold()
+            records = [
+                tree
+                for tree in records
+                if (tree.get("species", {}).get("scientific_name") or "").casefold()
+                == wanted
+            ]
+        if age_available is not None:
+            records = [
+                tree
+                for tree in records
+                if (tree.get("age", {}).get("value_years") is not None) == age_available
+            ]
+        key = {
+            "tree_id": lambda tree: tree["tree_id"],
+            "species": lambda tree: tree.get("species", {}).get("scientific_name") or "",
+            "height": lambda tree: tree.get("measurements", {})
+            .get("height", {})
+            .get("value_m")
+            or -1,
+            "age": lambda tree: tree.get("age", {}).get("value_years") or -1,
+        }[sort_by]
+        return {
+            "trees": [
+                with_presentation_age(dataset_id, tree)
+                for tree in sorted(records, key=key, reverse=descending)
+            ],
+        }
     except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Dataset was not found") from None
 
@@ -287,9 +340,12 @@ async def export_tree_data(dataset_id: str, request: Request) -> dict[str, Any]:
     try:
         dataset = repository(request).dataset(dataset_id)
         return {
-            "schema_version": "1.0.0",
+            "schema_version": "3.0.0",
             "dataset": dataset,
-            "trees": repository(request).trees(dataset_id),
+            "trees": [
+                with_presentation_age(dataset_id, tree)
+                for tree in repository(request).trees(dataset_id)
+            ],
         }
     except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Dataset was not found") from None
@@ -337,7 +393,7 @@ async def create_segmented_tree(
 @router.get("/datasets/{dataset_id}/trees/{tree_id}")
 async def get_tree(dataset_id: str, tree_id: str, request: Request) -> dict[str, Any]:
     try:
-        return repository(request).tree(dataset_id, tree_id)
+        return with_presentation_age(dataset_id, repository(request).tree(dataset_id, tree_id))
     except (KeyError, FileNotFoundError, ValueError):
         raise HTTPException(404, "Tree was not found") from None
 
@@ -476,7 +532,19 @@ async def assign_species(
     dataset_id: str, tree_id: str, body: SpeciesAssignment, request: Request
 ) -> dict[str, Any]:
     try:
-        return repository(request).assign_species(dataset_id, tree_id, body.name, body.source)
+        assignment = body.model_dump(exclude={"name", "source"})
+        assignment["scientific_name"] = body.scientific_name or body.name
+        if not assignment["scientific_name"]:
+            assignment.update(
+                taxonomic_level="unknown",
+                identification_method="unknown",
+                identification_status="unknown",
+                qualitative_confidence="not_applicable",
+                verification_status="unidentified",
+            )
+        return repository(request).assign_species(
+            dataset_id, tree_id, source=body.source, assignment=assignment
+        )
     except KeyError:
         raise HTTPException(404, "Tree was not found") from None
 
@@ -484,12 +552,49 @@ async def assign_species(
 @router.post("/datasets/{dataset_id}/trees/{tree_id}/age", dependencies=[Depends(require_api_key)])
 async def approximate_age(dataset_id: str, tree_id: str, request: Request) -> dict[str, Any]:
     try:
-        tree = repository(request).tree(dataset_id, tree_id)
+        return repository(request).recalculate_age(dataset_id, tree_id)
     except KeyError:
         raise HTTPException(404, "Tree was not found") from None
-    return growth_models.estimate(tree["species"]["name"], tree["measurements"])
 
 
 @router.get("/growth-models")
 async def growth_model_list() -> dict[str, Any]:
-    return {"models": growth_models.list_models()}
+    return {"models": growth_model_registry.list_models()}
+
+
+@router.get("/species-taxonomy")
+async def species_taxonomy() -> dict[str, Any]:
+    return {
+        "taxa": [
+            {
+                "scientific_name": "Avicennia spp.",
+                "level": "genus",
+                "common_name": None,
+            },
+            {
+                "scientific_name": "Bruguiera spp.",
+                "level": "genus",
+                "common_name": None,
+            },
+            {
+                "scientific_name": "Ceriops spp.",
+                "level": "genus",
+                "common_name": None,
+            },
+            {"scientific_name": "Nypa fruticans", "level": "species", "common_name": "Nipa palm"},
+            {
+                "scientific_name": "Rhizophora spp.",
+                "level": "genus",
+                "common_name": None,
+            },
+            {
+                "scientific_name": "Sonneratia spp.",
+                "level": "genus",
+                "common_name": None,
+            },
+        ],
+        "source": (
+            "Genus-level classes embedded in the existing aerial model; terrestrial use "
+            "is manual only."
+        ),
+    }

@@ -425,8 +425,8 @@ The new value is visible before tree selection and after reload in
 - An operator should review site-wide seam quality and field-check the vertical direction
   and scale. The legacy saved tree is a manually bounded selection with incomplete canopy coverage.
 - The historical selection needs an unambiguous stem and local base before measuring height.
-- No scientifically verified age-growth model has been supplied; age correctly remains
-  unavailable.
+- No scientifically applicable individual-tree age-growth model has been verified for Site 001;
+  age correctly remains unavailable. The verified FAO plantation table is reference-only.
 - The three new scan-00 instances primarily capture visible stem/branch surfaces. Occlusion and the
   single-view mask leave crowns incomplete; they must not be interpreted as complete tree volumes.
   Prop roots, intertwined/co-dominant stems, crown ownership, and sparse high returns still require
@@ -439,3 +439,46 @@ The new value is visible before tree selection and after reload in
   grid and cannot detect occluders absent from the scan. Very close stems or imperfectly registered
   returns can still need operator review. The confidence fields characterize measured support
   for the association. Botanical identity still requires field or operator review.
+
+## Species-specific age approximation pass (2026-12-04)
+
+Reopened the live tree store rather than relying on the earlier count. Site 001 currently has 24
+active records: 23 full-resolution memberships and one legacy selection. All associated cubemap
+and saved overlay evidence was reviewed. Eight stems were conservatively assigned `Avicennia spp.`
+at genus level with low qualitative confidence because their selected bases occur directly within
+dense fields of slender pencil-like pneumatophores and lack selected-stem stilt roots. Flowers,
+fruit, propagules, and uniquely attributable crown leaves are not resolved, so the assignments are
+provisional and unverified. Sixteen trees remain unknown.
+
+Added a declarative growth-model registry and safe inverse engine for power, Gompertz, logistic,
+monomolecular, and monotonic tabulated relationships. Model definitions validate coefficients,
+units, measurement and age domains, geography, environment, stand conditions, protocol, citation,
+and source-verification state; equation strings are never executed. Species edits and measurement
+updates recalculate persisted age status. The authenticated viewer now exposes an editable species
+dropdown, identification state and evidence, measurement quality, explicit age-unavailable reason,
+and linked model source when one is applicable. JSON export already includes the enriched records.
+
+The source-verified FAO Can Gio *Rhizophora apiculata* age/mean-DBH table is registered as
+reference-only. It represents managed even-aged Vietnamese plantation stand means, not an
+individual-tree equation, and cannot be transferred to Site 001. The actual dataset has 18 height
+lower bounds, zero complete heights, five experimental horizontal diameters, and zero protocol-valid
+DBH values. Consequently zero trees have an applicable model and all 24 numeric ages remain
+unavailable: 16 for uncertain identity and eight for missing applicable growth models. The detailed
+method and literature decisions are in `docs/spatial/AGE_ESTIMATION_METHODOLOGY.md`; machine-readable
+results are in `outputs/spatial-validation/site-001-age-estimation-results.json`.
+
+Verification passed: the default suite completed with 58 tests passed and six opt-in tests skipped;
+the four real-Chrome spatial acceptance tests passed separately. The browser run changed a species
+in an isolated Site 001 copy, confirmed age-status recalculation and persistence after reload,
+restored the assignment, and retained panorama, point-cloud, measurement, highlighting, and error-
+state behavior. The screenshot is `outputs/spatial-validation/species-age-viewer.png`. Targeted
+Ruff, JavaScript syntax, and `git diff --check` passed.
+
+### Presentation estimates (2026-12-04)
+
+The Site 001 viewer and JSON inventory now show unverified demo ages for 18 trees. Thirteen use
+the E57 height lower bound and five additionally use an experimental horizontal trunk section.
+Both sizes are compared with a published *Avicennia* plantation growth benchmark. The selected
+card shows the measurements, growth assumptions and citation. Six records lack a usable input
+after review of their overlays and saved measurements. Scientific ages continue to be
+unavailable for Site 001.

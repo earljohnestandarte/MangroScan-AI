@@ -8,3 +8,7 @@ __pycache__
 outputs
 tests
 requirements-dev.txt
+/datasets
+/docs
+/*.pt
+/*.onnx

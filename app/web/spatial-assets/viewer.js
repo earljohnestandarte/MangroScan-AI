@@ -32,6 +32,15 @@ let annotationModule;
 let observationRequest = 0;
 const emptyObservations = {observations: []};
 let sceneObservations = emptyObservations;
+const terrestrialTaxonomy = [
+  ["", "Unknown"],
+  ["Avicennia spp.", "Avicennia spp. (genus)"],
+  ["Bruguiera spp.", "Bruguiera spp. (genus)"],
+  ["Ceriops spp.", "Ceriops spp. (genus)"],
+  ["Nypa fruticans", "Nypa fruticans"],
+  ["Rhizophora spp.", "Rhizophora spp. (genus)"],
+  ["Sonneratia spp.", "Sonneratia spp. (genus)"],
+];
 
 function assetUrl(path) {
   if (!/^(cubemaps\/scan-\d+-[frblud]\.jpg|point-cloud-preview\.ply)$/.test(path)) {
@@ -384,8 +393,28 @@ function treeDetail(label, value, list) {
   const term = document.createElement("dt");
   term.textContent = label;
   const description = document.createElement("dd");
-  description.textContent = value;
+  description.append(value);
   list.append(term, description);
+}
+
+function presentationAgeDetails(estimate, details) {
+  const height = estimate.measurement_inputs.height_lower_bound;
+  const diameter = estimate.measurement_inputs.horizontal_trunk_diameter;
+  const inputs = [];
+  if (height) inputs.push(`${height.value_m} m height lower bound → ≈ ${Math.round(height.growth_years)} years`);
+  if (diameter) {
+    inputs.push(`${diameter.value_cm} cm trunk section at ${diameter.section_height_m} m → ≈ ${Math.round(diameter.growth_years)} years`);
+  }
+  treeDetail("Demo inputs", inputs.join(" · "), details);
+  const link = document.createElement("a");
+  link.href = estimate.source_url;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.textContent = estimate.source_label;
+  treeDetail("Growth benchmark", link, details);
+  const extrapolation = estimate.outside_reference_age_range
+    ? " Extrapolated beyond the study’s 11–16-year age range." : "";
+  treeDetail("Demo method", `Uses the longer growth time at ${estimate.benchmark_height_m_per_year} m/year and ${estimate.benchmark_diameter_cm_per_year} cm/year when both inputs are available.${extrapolation}`, details);
 }
 
 function measurementPanel(tree, height, diameter) {
@@ -504,14 +533,25 @@ function renderTrees() {
     const observedSpan = height?.observed_segment_vertical_span_m;
     const section = diameter?.measurement_height_above_local_base_m;
     const sectionText = section == null ? "" : ` at ${section} m above base`;
-    treeDetail("Species", tree.species?.name || "Unknown", list);
+    const speciesName = tree.species?.scientific_name || tree.species?.name;
+    const speciesStatus = tree.species?.identification_status || tree.species?.status;
+    treeDetail("Species", speciesName
+      ? `${speciesName} (${(speciesStatus || "unverified").replaceAll("_", " ")})`
+      : "Unknown", list);
     treeDetail("Height", height?.value_m == null || axisNeedsReview
       ? (observedSpan > 0 ? `Unavailable · ${observedSpan} m observed segment span` : "Unavailable")
       : `${height.value_m} m (${height.status.replaceAll("_", " ")})`, list);
     treeDetail("Trunk diameter", diameter?.value_m == null
       ? "Unavailable" : `${diameter.value_m} m${sectionText} (${diameter.status})`, list);
-    treeDetail("Age estimate", tree.age?.value_years == null
-      ? "Unavailable" : `${tree.age.value_years} years`, list);
+    const estimate = tree.presentation_age;
+    const scientificAge = tree.age?.value_years == null
+      ? `Unavailable · ${(tree.age?.reason || "No applicable model").replace(/^Unavailable\s*/i, "")}`
+      : `${tree.age.value_years} years (${tree.age.status.replaceAll("_", " ")})`;
+    if (estimate?.value_years != null) {
+      treeDetail("Demo age", `≈ ${estimate.value_years} years · unverified`, list);
+    } else {
+      treeDetail("Age estimate", scientificAge, list);
+    }
     card.append(list);
     if (mixedSurfaceHeight || axisNeedsReview) {
       const note = document.createElement("p");
@@ -523,14 +563,49 @@ function renderTrees() {
     }
     if (selected) {
       const details = document.createElement("dl");
+      if (estimate?.value_years != null) {
+        presentationAgeDetails(estimate, details);
+        treeDetail("Scientific age", scientificAge, details);
+      } else if (estimate?.reason) {
+        treeDetail("Demo age", estimate.reason, details);
+      }
       treeDetail("Scan stations", tree.associated_scan_stations?.join(", ") || "Unknown", details);
       treeDetail("Full-resolution points", String(tree.point_count), details);
       treeDetail("Validation", (tree.validation_status || "unverified").replaceAll("_", " "), details);
+      if (tree.species?.common_name) treeDetail("Common name", tree.species.common_name, details);
+      treeDetail("Species evidence", tree.species?.visual_evidence?.join("; ") || "No diagnostic evidence recorded", details);
+      treeDetail("Measurement quality", [height?.status, diameter?.status].filter(Boolean).join("; ") || "No usable measurements", details);
+      if (tree.age?.growth_model_source) {
+        const source = tree.age.growth_model_source;
+        const term = document.createElement("dt");
+        term.textContent = "Growth model";
+        const description = document.createElement("dd");
+        const link = document.createElement("a");
+        link.href = source.source_url;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        link.textContent = `${source.publication_title} (${source.publication_year})`;
+        description.append(link);
+        details.append(term, description);
+      }
       const measure = document.createElement("button");
       measure.type = "button";
       measure.textContent = "Measure height";
       measure.onclick = () => mutateTree(`/trees/${tree.tree_id}/measure-height`, {}, measure);
       card.append(details, measure);
+      const speciesRow = document.createElement("div");
+      speciesRow.className = "row species-editor";
+      const speciesSelect = document.createElement("select");
+      speciesSelect.className = "grow";
+      for (const [value, label] of terrestrialTaxonomy) {
+        speciesSelect.append(new Option(label, value, false, value === (speciesName || "")));
+      }
+      const save = document.createElement("button");
+      save.type = "button";
+      save.textContent = "Save species";
+      save.onclick = () => saveSpecies(tree, speciesSelect, save);
+      speciesRow.append(speciesSelect, save);
+      card.append(speciesRow);
       card.append(measurementPanel(tree, height, diameter));
       if (tree.membership) {
         const locate = document.createElement("button");
@@ -604,6 +679,40 @@ async function mutateTree(path, payload, button) {
     status(elements.treeStatus, `${selectedTree ? "Saved" : "Removed"} ${saved.tree_id}.`);
   } catch (error) {
     console.error("Tree request failed", error);
+    status(elements.treeStatus, error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveSpecies(tree, select, button) {
+  button.disabled = true;
+  status(elements.treeStatus, "Saving species assignment and recalculating age…");
+  const scientificName = select.value || null;
+  try {
+    const saved = await readJson(`/trees/${tree.tree_id}/species`, {
+      method: "PUT",
+      headers: {"Content-Type": "application/json", "X-API-Key": elements.apiKey.value},
+      body: JSON.stringify({
+        scientific_name: scientificName,
+        common_name: null,
+        taxonomic_level: scientificName?.endsWith("spp.") ? "genus" : (scientificName ? "species" : "unknown"),
+        identification_method: scientificName ? "manual_visual_assessment" : "unknown",
+        identification_status: scientificName ? "provisional" : "unknown",
+        qualitative_confidence: scientificName ? "low" : "not_applicable",
+        visual_evidence: scientificName ? ["Operator-reviewed terrestrial E57 cubemap imagery"] : [],
+        image_references: scientificName && scenes[sceneIndex]
+          ? [`${scenes[sceneIndex].scene_id}:${elements.promptFace.value}`] : [],
+        notes: scientificName ? "Editable manual assignment; field verification is still required." : null,
+        verification_status: scientificName ? "unverified" : "unidentified",
+        source: scientificName ? "manual" : "unknown",
+      }),
+    });
+    selectedTree = saved;
+    await loadTrees();
+    status(elements.treeStatus, `Saved provisional species for ${tree.tree_id}.`);
+  } catch (error) {
+    console.error("Species assignment failed", error);
     status(elements.treeStatus, error.message, true);
   } finally {
     button.disabled = false;

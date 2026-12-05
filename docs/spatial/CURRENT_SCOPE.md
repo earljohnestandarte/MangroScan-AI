@@ -36,3 +36,18 @@ learning models. Existing DNG decoding code/tests remain supported as legacy fun
 P0 is the working operator-assisted path on actual E57 data. SAM-assisted masks, improved stem
 candidates, and cross-view projection are P1. Automatic site-wide segmentation, advanced
 cross-scan tracking, crown volume, and model training are deferred.
+
+## Species and age implementation
+
+Terrestrial species assignments are persistent, editable manual records using the existing
+genus-level taxonomy. They retain evidence, image references, qualitative confidence, and
+verification state. Age evaluation is dynamic and provenance-bearing, but remains unavailable
+unless an approved individual-tree model matches the taxon, structural measurement protocol,
+range, geography, environment, and stand conditions. Source-verified literature that does not meet
+those conditions may be retained as a reference-only model and must not produce a tree age. See
+`docs/spatial/AGE_ESTIMATION_METHODOLOGY.md`.
+
+For the Site 001 presentation, the viewer and JSON inventory may include a separate
+`presentation_age` field labeled unverified. It uses available E57 height lower bounds and
+experimental trunk sections under documented reference growth assumptions. The scientific
+`age` field continues to require an applicable individual-tree model.
