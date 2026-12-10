@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -22,6 +22,7 @@ from app.core.errors import MangroScanError
 from app.core.logging import configure_logging
 from app.middleware.request_context import RequestContextMiddleware
 from app.models.manager import ModelManager
+from app.security.api_key import require_spatial_dataset_read_access
 from app.services.container import ServiceContainer
 from app.spatial.trees import SpatialRepository
 from app.storage.base import ResultStore
@@ -177,7 +178,11 @@ def create_app(
             },
         )
 
-    @application.get("/outputs/spatial/{dataset_id}/{asset:path}", include_in_schema=False)
+    @application.get(
+        "/outputs/spatial/{dataset_id}/{asset:path}",
+        include_in_schema=False,
+        dependencies=[Depends(require_spatial_dataset_read_access)],
+    )
     async def spatial_preview(dataset_id: str, asset: str) -> FileResponse:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", dataset_id):
             raise HTTPException(404, "Spatial preview not found")

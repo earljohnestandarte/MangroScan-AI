@@ -13,6 +13,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Request,
     Response,
@@ -21,7 +22,11 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.security.api_key import require_api_key
+from app.security.api_key import (
+    has_valid_api_key,
+    require_api_key,
+    require_spatial_dataset_read_access,
+)
 from app.spatial.age import growth_model_registry, with_presentation_age
 from app.spatial.analysis import build_dataset_analysis
 from app.spatial.association import scene_observations
@@ -30,7 +35,11 @@ from app.spatial.pipeline import read_status, run_dataset_pipeline, update_statu
 from app.spatial.sam_prompt import Sam2PromptService
 from app.spatial.trees import SpatialRepository
 
-router = APIRouter(prefix="/spatial", tags=["Spatial intelligence"])
+router = APIRouter(
+    prefix="/spatial",
+    tags=["Spatial intelligence"],
+    dependencies=[Depends(require_spatial_dataset_read_access)],
+)
 
 
 class RegisterDataset(BaseModel):
@@ -198,8 +207,17 @@ def _run_ingestion(
 
 
 @router.get("/datasets")
-async def list_datasets(request: Request) -> dict[str, Any]:
-    return {"datasets": repository(request).list_datasets()}
+async def list_datasets(
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> dict[str, Any]:
+    datasets = repository(request).list_datasets()
+    if has_valid_api_key(request, x_api_key):
+        return {"datasets": datasets}
+    if x_api_key:
+        await require_api_key(request, x_api_key)
+    public_ids = request.app.state.settings.spatial_public_dataset_id_values
+    return {"datasets": [item for item in datasets if item.get("dataset_id") in public_ids]}
 
 
 @router.post("/datasets", dependencies=[Depends(require_api_key)], status_code=202)

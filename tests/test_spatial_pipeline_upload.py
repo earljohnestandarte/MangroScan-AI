@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 from pathlib import Path
 
@@ -91,9 +90,30 @@ def test_upload_endpoint_rejects_corrupt_and_mismatched_e57(tmp_path: Path) -> N
         assert body["status"] == "uploaded"
         assert (tmp_path / "spatial" / "datasets" / "ds-valid-1" / "source" / "source.e57").is_file()
 
-        status_resp = client.get("/api/v1/spatial/datasets/ds-valid-1/status")
+        unauth_status = client.get("/api/v1/spatial/datasets/ds-valid-1/status")
+        assert unauth_status.status_code == 401
+
+        status_resp = client.get(
+            "/api/v1/spatial/datasets/ds-valid-1/status",
+            headers={"X-API-Key": "test-spatial-key"},
+        )
         assert status_resp.status_code == 200
         assert status_resp.json()["status"] == "uploaded"
+
+        (tmp_path / "spatial" / "datasets" / "ds-valid-1" / "dataset-manifest.json").write_text(
+            json.dumps({"dataset_id": "ds-valid-1"}), encoding="utf-8"
+        )
+
+        unauth_list = client.get("/api/v1/spatial/datasets")
+        assert unauth_list.status_code == 200
+        assert unauth_list.json() == {"datasets": []}
+
+        authorized_list = client.get(
+            "/api/v1/spatial/datasets", headers={"X-API-Key": "test-spatial-key"}
+        )
+        assert any(
+            item["dataset_id"] == "ds-valid-1" for item in authorized_list.json()["datasets"]
+        )
 
         deleted = client.delete(
             "/api/v1/spatial/datasets/ds-valid-1",

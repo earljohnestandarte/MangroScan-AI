@@ -2,6 +2,20 @@
 
 Updated 2026-12-04 (Asia/Makassar).
 
+## 2026-12-11 - Independent audit: uploaded-dataset read isolation
+
+- Reproduced that dataset-specific analysis and preview artifacts for Laravel-managed `sd-*`
+  workspaces were readable directly from FastAPI without the internal API key.
+- Added a shared read-access dependency to every dataset-aware spatial API route and the
+  `/outputs/spatial/{dataset_id}/...` artifact route. Uploaded datasets now require `X-API-Key`;
+  the explicit `site-001` reference dataset remains public for the standalone `/spatial` parity
+  viewer and is configurable through `SPATIAL_PUBLIC_DATASET_IDS`.
+- Unauthenticated dataset enumeration now returns only explicitly public reference datasets.
+- Verified with `python -m pytest tests/test_spatial_pipeline_upload.py
+  tests/test_spatial_browser.py -q` (`5 passed`, `4 skipped`) and live checks: unauthorized
+  uploaded analysis/artifact requests return `401`, the authenticated Laravel proxy returns
+  `200`, and public `site-001` analysis remains available.
+
 ## Completed
 
 - Audited the repository. Existing FastAPI inference, aerial detection/species model, auth,
