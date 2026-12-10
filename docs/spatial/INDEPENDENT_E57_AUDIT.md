@@ -58,13 +58,14 @@ Reviewed the workspace and project instructions, original master and spatial han
 | Command or check | Observed result |
 | --- | --- |
 | AI `python -m pytest -ra --basetemp <unique-empty-temp-dir>` | 64 passed, 6 skipped. Includes public/private access, corrupted file, unsupported valid E57, repeat cache reuse, corruption rebuild and parameter invalidation. The skips cover opt-in reference browser/association and local full-resolution measurement checks. |
-| Laravel `php artisan test --compact` | After worker/readiness and chunk corrections, 947 passed, 14 skipped, 6,624 assertions. |
+| Laravel `php artisan test --compact` | Final run 947 passed, 14 skipped, 6,633 assertions. |
 | Laravel `php artisan test --compact tests/Feature/Sensor/SpatialE57ProcessingIntegrationTest.php` | Final targeted run 5 passed with 59 assertions, including outage/retry, stable IDs, preserved reviewed results and JSON maps. |
-| Laravel `php vendor/bin/phpunit -c phpunit.pgsql.xml tests/Feature/Sensor/SpatialE57ProcessingIntegrationTest.php --stop-on-error` | `SQLSTATE[08006]` authentication failure on isolated `mangroscan_test`. No test assertions ran. The live PostgreSQL schema migration and operator workflow were verified separately. |
+| Laravel `php vendor/bin/phpunit -c phpunit.pgsql.xml tests/Feature/Sensor/SpatialE57ProcessingIntegrationTest.php --stop-on-error` | `SQLSTATE[08006]` authentication failure on isolated `mangroscan_test`. No test assertions ran. The development role lacks database and role creation privileges. The live PostgreSQL migration, stable-ID replay and scoped grant dry run were verified separately. |
 | Web `npm run build`, `npm run lint`, role navigation, modal focus, role browser and media/API client | Passed. Build includes both TypeScript projects. Standalone checks also passed for auth, specialist missions, RBAC, platform, admin, planning, hardware, operations, AI, results, governance, dashboard and validation. |
-| Web `npm test` | Stopped in the report rich-text browser fixture while waiting for the seeded Evidence Reports page or draft button. The blocked chain's later checks were run separately. |
+| Web `npm run test:rich-text-browser` | The initial report fixture lacked `field_notes` and other required preview fields, causing the preview to unmount the editor. The contract-shaped fixture from `9944f44` passed the browser check. |
+| Web `npm test` | Final full suite passed, including production build, TypeScript, lint, modal focus, role and report browser checks, and the API adapters. |
 | Web `npm run test:cutover` | Passed for 142 documented endpoints after the gate accounted for known non-JSON transports. |
-| AI `SPATIAL_BROWSER_ACCEPTANCE=1` with `tests/test_spatial_browser.py tests/test_spatial_association.py` | Six passed in the combined rerun. The remaining error-state test expected a pre-authentication 404 for a private ID. After checking that anonymous access gets the key prompt and authenticated access gets the missing-dataset message, the targeted test passed. |
+| AI `SPATIAL_BROWSER_ACCEPTANCE=1` with `tests/test_spatial_browser.py tests/test_spatial_association.py` | 7 passed in the final combined run. The private dataset error-state test now checks both the anonymous key prompt and the authenticated missing-dataset message. |
 | Live development database and browser | Applied the targeted migration and compared before/after counts. Uploaded with a seeded operator, opened the new dataset, confirmed data lineage and inspected summaries. Retained the audit upload in the dev database as evidence. |
 
 Changed file groups by pushed commit:
@@ -73,7 +74,7 @@ Changed file groups by pushed commit:
 - AI `e2fcc36`: `app/spatial/pipeline.py`, `requirements-spatial.txt`, `tests/test_spatial_pipeline_upload.py`, `tests/test_spatial_age.py`, `docs/spatial/DATA_CONTRACTS.md`, and `docs/spatial/PROGRESS.md`.
 - API `8122db9` and `b9c38f1`: `app/Providers/AppServiceProvider.php`, `app/Services/Spatial/{SpatialServiceClient,SpatialProcessingOrchestrator}.php`, `app/Services/Processing/ProcessingJobExecutionService.php`, `app/Http/Controllers/Api/V1/Sensor/SpatialDatasetController.php`, `config/mangroscan.php`, the tree schema and corrective migrations, `tests/Feature/Sensor/SpatialE57ProcessingIntegrationTest.php`, and `docs/API_SUMMARY.md`.
 - API `5bec236` and `725e8d2`: JSON proxy and orchestrator corrections, `database/sql/dcl/062_spatial_result_write_grants.sql`, the spatial integration tests and API documentation.
-- Web `e7062f4`, `661272b` and `4bc7dda`: `src/pages/workflow/SpatialDatasetWorkspacePage.tsx`, `scripts/verify-role-navigation.mjs`, and `scripts/verify-frontend-cutover.mjs`.
+- Web `e7062f4`, `661272b`, `4bc7dda` and `9944f44`: `src/pages/workflow/SpatialDatasetWorkspacePage.tsx`, `scripts/verify-role-navigation.mjs`, `scripts/verify-frontend-cutover.mjs`, and `scripts/verify-rich-text-editor-browser.mjs`.
 
 ## Remaining limits and handover
 
