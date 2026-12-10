@@ -184,7 +184,7 @@ def test_applied_demo_profile_matches_site_001_baseline_parity(tmp_path: Path) -
 
 
 def test_cache_populate_preserves_existing_source_file(tmp_path: Path) -> None:
-    from app.spatial.pipeline import _populate_from_cache
+    from app.spatial.pipeline import _artifact_hashes, _populate_from_cache
 
     sha = "a" * 64
     cache_dir = tmp_path / "spatial" / "cache" / sha
@@ -199,7 +199,11 @@ def test_cache_populate_preserves_existing_source_file(tmp_path: Path) -> None:
     ):
         (cache_dir / manifest_name).write_text("{}", encoding="utf-8")
     (cache_dir / "dataset-manifest.json").write_text(
-        json.dumps({"dataset_id": "cached", "source": {"sha256": sha}}),
+        json.dumps({
+            "dataset_id": "cached",
+            "source": {"sha256": sha},
+            "extraction_artifact_sha256": _artifact_hashes(cache_dir),
+        }),
         encoding="utf-8",
     )
 
@@ -248,6 +252,40 @@ def test_unsupported_point_cloud_only_e57_completes_without_fabricated_trees(tmp
     assert analysis["dataset_analysis"]["recorded_point_count"] == 40
     assert analysis["dataset_analysis"]["scene_count"] == 0
     assert analysis["trees"] == []
+
+    spatial_root = tmp_path / "spatial"
+    first = spatial_root / "datasets" / "ds-generic-1"
+    manifest = json.loads((first / "dataset-manifest.json").read_text(encoding="utf-8"))
+    cache = spatial_root / "cache" / manifest["extraction_parameter_fingerprint"]
+    preview = "point-cloud-preview.ply"
+    original = (cache / preview).read_bytes()
+    assert manifest["extraction_identity"]["tools"]["pye57"]
+    assert "scan-cache/scan-00.npz" in manifest["extraction_artifact_sha256"]
+
+    # Mutating a dataset's preview cannot modify the shared extraction cache.
+    (first / preview).write_bytes(b"changed only in first dataset")
+    reused = run_dataset_pipeline(
+        spatial_root=spatial_root, dataset_id="ds-generic-2", source_path=sample_e57,
+    )
+    assert reused["cache_reused"] is True
+    assert (spatial_root / "datasets" / "ds-generic-2" / preview).read_bytes() == original
+
+    # Failed verification rebuilds from the E57, even if an old dataset has an incomplete scan cache.
+    (cache / "scan-cache" / "scan-00.npz").write_bytes(b"corrupt")
+    (first / "scan-cache" / "scan-00.npz").write_bytes(b"stale dataset scan")
+    rebuilt = run_dataset_pipeline(
+        spatial_root=spatial_root, dataset_id="ds-generic-1", source_path=sample_e57,
+    )
+    assert rebuilt["cache_reused"] is False
+    assert (cache / preview).read_bytes() == original
+    assert (first / preview).read_bytes() == original
+
+    different_parameters = run_dataset_pipeline(
+        spatial_root=spatial_root, dataset_id="ds-generic-3", source_path=sample_e57,
+        max_visualization_points=10,
+    )
+    assert different_parameters["cache_reused"] is False
+    assert different_parameters["summary"]["renderable_point_count"] == 10
 
 
 

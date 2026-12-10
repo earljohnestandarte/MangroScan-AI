@@ -1,7 +1,7 @@
 # Spatial data contracts
 
-Each ingested dataset is stored below `SPATIAL_OUTPUT_DIR/<dataset-id>` (default
-`outputs/spatial/<dataset-id>`).
+Uploaded datasets live under `SPATIAL_OUTPUT_DIR/datasets/<dataset-id>`. The standalone
+reference dataset retains its legacy path `SPATIAL_OUTPUT_DIR/site-001`.
 
 - `dataset-manifest.json`: source path, size, SHA-256, and child manifest names.
 - `scan-manifest.json`: GUID/name, recorded and valid point counts, fields, `wxyz` pose,
@@ -18,3 +18,12 @@ Each ingested dataset is stored below `SPATIAL_OUTPUT_DIR/<dataset-id>` (default
 
 All coordinates are meters in the E57 global frame after applying the per-scan pose once. Static
 preview geometry must not be used as the sole measurement input.
+
+An uploaded dataset manifest also records `extraction_parameter_fingerprint`,
+`extraction_identity` (source hash and byte count, preview limit, pipeline and tool versions),
+and `extraction_artifact_sha256` (relative paths to SHA-256 hashes for the preview, cubemaps,
+full-resolution scan caches, and extraction metadata). This fingerprints the extraction stage.
+The named segmentation profile and tree provenance describe downstream results separately.
+The worker verifies the full extraction inventory and every hash before reuse. Older entries
+without this metadata are regenerated on the next extraction. Completed legacy outputs are
+still readable. Dataset copies of cached artifacts are independent of the shared cache.

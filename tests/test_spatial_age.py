@@ -201,11 +201,16 @@ def test_species_update_requires_api_authentication(tmp_path: Path) -> None:
         assert response.json()["species"]["verification_status"] == "unverified"
         inventory = client.get(
             "/api/v1/spatial/datasets/site/trees",
+            headers={"X-API-Key": "test-key"},
             params={"species": "Avicennia spp.", "age_available": False, "sort_by": "species"},
         )
+        assert inventory.status_code == 200
         assert [tree["tree_id"] for tree in inventory.json()["trees"]] == ["tree-1"]
-        exported = client.get("/api/v1/spatial/datasets/site/export").json()
-        assert exported["schema_version"] == "3.0.0"
+        exported = client.get(
+            "/api/v1/spatial/datasets/site/export", headers={"X-API-Key": "test-key"}
+        )
+        assert exported.status_code == 200
+        assert exported.json()["schema_version"] == "3.0.0"
         models = client.get("/api/v1/spatial/growth-models").json()["models"]
         assert models[0]["source_verification_status"] == "source_and_table_verified"
 

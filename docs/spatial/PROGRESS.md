@@ -1,6 +1,18 @@
 # Spatial progress
 
-Updated 2026-12-04 (Asia/Makassar).
+Updated 2026-12-11 (Asia/Makassar).
+
+## 2026-12-11 - Independent audit: enforce extraction provenance
+
+- Identified that the old extraction cache accepted matching input metadata and existing files
+  without checking the contents of its point cloud, scan caches, or cubemaps. It could also
+  reuse stale files inside the dataset directory on retry.
+- The cache now fingerprints the verified E57 input, extraction parameters and exact versions,
+  and verifies a persisted SHA-256 inventory. A cache miss extracts into an empty workspace.
+  The worker preserves a rejected cache directory for inspection and publishes its replacement
+  only after complete extraction. Dataset outputs use independent copies of cache artifacts.
+- The spatial requirements pin the tested PyE57, NumPy and SciPy versions. See
+  [data contracts](DATA_CONTRACTS.md) for the new extraction provenance fields.
 
 ## 2026-12-11 - Independent audit: uploaded-dataset read isolation
 

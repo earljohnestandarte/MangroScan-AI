@@ -9,7 +9,9 @@ import shutil
 import threading
 import uuid
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from app.spatial.analysis import build_dataset_analysis
@@ -20,7 +22,17 @@ from app.spatial.profiles import (
     unsupported_profile_metadata,
 )
 
-PIPELINE_VERSION = "2026.12.10.1"
+PIPELINE_VERSION = "2026.12.11.1"
+
+EXTRACTION_FILES = (
+    "scan-manifest.json",
+    "camera-manifest.json",
+    "scene-manifest.json",
+    "point-cloud-manifest.json",
+    "validation-report.json",
+    "point-cloud-preview.ply",
+)
+EXTRACTION_FOLDERS = ("cubemaps", "scan-cache")
 
 STAGE_PROGRESS: dict[str, int] = {
     "uploaded": 5,
@@ -138,65 +150,53 @@ def update_status(
     return payload
 
 
-def _cache_is_valid(cache_dir: Path, sha256: str, size_bytes: int, max_points: int) -> bool:
-    manifest_path = cache_dir / "dataset-manifest.json"
-    required = (
-        manifest_path,
-        cache_dir / "scan-manifest.json",
-        cache_dir / "camera-manifest.json",
-        cache_dir / "scene-manifest.json",
-        cache_dir / "point-cloud-manifest.json",
-        cache_dir / "validation-report.json",
-        cache_dir / "point-cloud-preview.ply",
-    )
-    if not all(item.is_file() for item in required):
+def _artifact_hashes(directory: Path) -> dict[str, str]:
+    artifacts = [directory / name for name in EXTRACTION_FILES]
+    for folder in EXTRACTION_FOLDERS:
+        artifacts.extend(path for path in (directory / folder).glob("*") if path.is_file())
+    return {path.relative_to(directory).as_posix(): _sha256_file(path) for path in artifacts}
+
+
+def _cache_is_valid(cache_dir: Path, identity: dict[str, Any]) -> bool:
+    try:
+        manifest = json.loads((cache_dir / "dataset-manifest.json").read_text(encoding="utf-8"))
+        return (
+            isinstance(manifest, dict)
+            and manifest.get("extraction_identity") == identity
+            and manifest.get("extraction_artifact_sha256") == _artifact_hashes(cache_dir)
+        )
+    except (OSError, ValueError):
         return False
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    source = manifest.get("source") or {}
-    pc = json.loads((cache_dir / "point-cloud-manifest.json").read_text(encoding="utf-8"))
-    return (
-        manifest.get("pipeline_version") == PIPELINE_VERSION
-        and str(source.get("sha256", "")).lower() == sha256.lower()
-        and int(source.get("size_bytes", -1)) == size_bytes
-        and int(pc.get("source_point_count", 0)) > 0
-        and int(manifest.get("max_visualization_points", max_points)) == max_points
-    )
+
+
+def _copy_artifacts(source: Path, destination: Path, hashes: dict[str, str]) -> None:
+    for name in hashes:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            shutil.copyfile(source / name, temporary)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def _populate_from_cache(cache_dir: Path, dataset_dir: Path, source: Path, dataset_id: str) -> dict[str, Any]:
     """Hydrate an isolated dataset directory from a validated content-addressed cache."""
-    for folder in ("cubemaps", "scan-cache"):
-        src_folder = cache_dir / folder
-        if src_folder.is_dir():
-            dst_folder = dataset_dir / folder
-            dst_folder.mkdir(parents=True, exist_ok=True)
-            for item in src_folder.iterdir():
-                if item.is_file():
-                    _link_or_copy(item, dst_folder / item.name)
-
-    _link_or_copy(cache_dir / "point-cloud-preview.ply", dataset_dir / "point-cloud-preview.ply")
-    for name in (
-        "scan-manifest.json",
-        "camera-manifest.json",
-        "scene-manifest.json",
-        "point-cloud-manifest.json",
-        "validation-report.json",
-    ):
-        shutil.copy2(cache_dir / name, dataset_dir / name)
+    cached_manifest = json.loads((cache_dir / "dataset-manifest.json").read_text(encoding="utf-8"))
+    _copy_artifacts(cache_dir, dataset_dir, cached_manifest["extraction_artifact_sha256"])
 
     source_dir = dataset_dir / "source"
     source_dir.mkdir(parents=True, exist_ok=True)
     preserved = source_dir / "source.e57"
     _link_or_copy(source, preserved)
 
-    cached_manifest = json.loads((cache_dir / "dataset-manifest.json").read_text(encoding="utf-8"))
     dataset_manifest = {
         **cached_manifest,
         "dataset_id": dataset_id,
         "created_at": _utc(),
         "completed_at": _utc(),
         "cache_reused": True,
-        "cache_key": cached_manifest["source"]["sha256"],
         "source": {
             **(cached_manifest.get("source") or {}),
             "path": str(source),
@@ -265,11 +265,21 @@ def run_dataset_pipeline(
             )
 
         profile = resolve_profile_for_fingerprint(sha256, size_bytes)
-        cache_dir = (spatial_root / "cache" / sha256).resolve()
+        identity = {
+            "source_sha256": sha256,
+            "source_size_bytes": size_bytes,
+            "pipeline_version": PIPELINE_VERSION,
+            "max_visualization_points": max_visualization_points,
+            "tools": {package: version(package) for package in ("pye57", "numpy")},
+        }
+        parameter_fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        cache_root = spatial_root / "cache"
+        cache_root.mkdir(parents=True, exist_ok=True)
+        cache_dir = cache_root / parameter_fingerprint
         cache_hit = False
 
         with PIPELINE_LOCK:
-            if _cache_is_valid(cache_dir, sha256, size_bytes, max_visualization_points):
+            if _cache_is_valid(cache_dir, identity):
                 cache_hit = True
                 update_status(
                     dataset_dir,
@@ -293,42 +303,35 @@ def run_dataset_pipeline(
                         extra={"fingerprint_sha256": sha256, "size_bytes": size_bytes, "cache_reused": False},
                     )
 
-                ingest_result = ingest(
-                    source,
-                    dataset_dir,
-                    max_visualization_points=max_visualization_points,
-                    resume=True,
-                    progress_callback=on_stage,
-                )
-                dataset_manifest = json.loads(
-                    (dataset_dir / "dataset-manifest.json").read_text(encoding="utf-8")
-                )
-                dataset_manifest["pipeline_version"] = PIPELINE_VERSION
-                dataset_manifest["max_visualization_points"] = max_visualization_points
+                with TemporaryDirectory(prefix="e57-extract-", dir=cache_root) as work:
+                    extraction_dir = Path(work) / "extraction"
+                    ingest(
+                        source,
+                        extraction_dir,
+                        max_visualization_points=max_visualization_points,
+                        resume=False,
+                        progress_callback=on_stage,
+                    )
+                    manifest = json.loads((extraction_dir / "dataset-manifest.json").read_text(encoding="utf-8"))
+                    if manifest["source"]["sha256"] != sha256 or manifest["source"]["size_bytes"] != size_bytes:
+                        raise E57IngestionError("E57 source changed during extraction")
+                    hashes = _artifact_hashes(extraction_dir)
+                    staged_cache = Path(work) / "object"
+                    _copy_artifacts(extraction_dir, staged_cache, hashes)
+                    _write_json(staged_cache / "dataset-manifest.json", {
+                        **manifest,
+                        "pipeline_version": PIPELINE_VERSION,
+                        "max_visualization_points": max_visualization_points,
+                        "cache_key": sha256,
+                        "extraction_parameter_fingerprint": parameter_fingerprint,
+                        "extraction_identity": identity,
+                        "extraction_artifact_sha256": hashes,
+                    })
+                    if cache_dir.exists():
+                        cache_dir.rename(cache_root / f"{parameter_fingerprint}.invalid-{uuid.uuid4().hex}")
+                    staged_cache.rename(cache_dir)
+                dataset_manifest = _populate_from_cache(cache_dir, dataset_dir, source, dataset_id)
                 dataset_manifest["cache_reused"] = False
-                dataset_manifest["cache_key"] = sha256
-                _write_json(dataset_dir / "dataset-manifest.json", dataset_manifest)
-
-                # Store immutable validated extraction into content-addressed cache
-                cache_dir.mkdir(parents=True, exist_ok=True)
-                for folder in ("cubemaps", "scan-cache"):
-                    src_folder = dataset_dir / folder
-                    if src_folder.is_dir():
-                        dst_folder = cache_dir / folder
-                        dst_folder.mkdir(parents=True, exist_ok=True)
-                        for item in src_folder.iterdir():
-                            if item.is_file():
-                                _link_or_copy(item, dst_folder / item.name)
-                _link_or_copy(dataset_dir / "point-cloud-preview.ply", cache_dir / "point-cloud-preview.ply")
-                for name in (
-                    "scan-manifest.json",
-                    "camera-manifest.json",
-                    "scene-manifest.json",
-                    "point-cloud-manifest.json",
-                    "validation-report.json",
-                ):
-                    shutil.copy2(dataset_dir / name, cache_dir / name)
-                _write_json(cache_dir / "dataset-manifest.json", dataset_manifest)
 
         # Stage: Segmentation profile resolution
         if profile is not None:
