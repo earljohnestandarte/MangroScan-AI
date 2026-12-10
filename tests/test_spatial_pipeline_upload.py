@@ -161,3 +161,73 @@ def test_applied_demo_profile_matches_site_001_baseline_parity(tmp_path: Path) -
             assert (cur.get("presentation_age") or {}).get("value_years") == (
                 ref.get("presentation_age") or {}
             ).get("value_years")
+
+
+def test_cache_populate_preserves_existing_source_file(tmp_path: Path) -> None:
+    from app.spatial.pipeline import _populate_from_cache
+
+    sha = "a" * 64
+    cache_dir = tmp_path / "spatial" / "cache" / sha
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "point-cloud-preview.ply").write_bytes(b"ply\n")
+    for manifest_name in (
+        "scan-manifest.json",
+        "camera-manifest.json",
+        "scene-manifest.json",
+        "point-cloud-manifest.json",
+        "validation-report.json",
+    ):
+        (cache_dir / manifest_name).write_text("{}", encoding="utf-8")
+    (cache_dir / "dataset-manifest.json").write_text(
+        json.dumps({"dataset_id": "cached", "source": {"sha256": sha}}),
+        encoding="utf-8",
+    )
+
+    dataset_dir = tmp_path / "spatial" / "datasets" / "ds-reuse-1"
+    source_path = dataset_dir / "source" / "source.e57"
+    source_path.parent.mkdir(parents=True)
+    source_path.write_bytes(b"ASTM-E57-SOURCE")
+
+    result = _populate_from_cache(cache_dir, dataset_dir, source_path, "ds-reuse-1")
+    assert result["cache_reused"] is True
+    assert source_path.is_file()
+    assert source_path.read_bytes() == b"ASTM-E57-SOURCE"
+
+
+def test_unsupported_point_cloud_only_e57_completes_without_fabricated_trees(tmp_path: Path) -> None:
+    import numpy as np
+    import pye57
+    from app.spatial.pipeline import run_dataset_pipeline
+
+    sample_e57 = tmp_path / "generic_only.e57"
+    with pye57.E57(str(sample_e57), mode="w") as writer:
+        writer.write_scan_raw(
+            {
+                "cartesianX": np.linspace(-1.0, 1.0, 40),
+                "cartesianY": np.linspace(-1.0, 1.0, 40),
+                "cartesianZ": np.linspace(0.0, 2.0, 40),
+                "colorRed": np.full(40, 120, dtype=np.uint8),
+                "colorGreen": np.full(40, 180, dtype=np.uint8),
+                "colorBlue": np.full(40, 90, dtype=np.uint8),
+            }
+        )
+
+    status_doc = run_dataset_pipeline(
+        spatial_root=tmp_path / "spatial",
+        dataset_id="ds-generic-1",
+        source_path=sample_e57,
+        max_visualization_points=500_000,
+    )
+    assert status_doc["status"] == "ready"
+    assert status_doc["profile_matched"] is False
+    analysis = json.loads(
+        (tmp_path / "spatial" / "datasets" / "ds-generic-1" / "analysis" / "analysis-manifest.json").read_text(encoding="utf-8")
+    )
+    assert analysis["profile"]["matched"] is False
+    assert analysis["dataset_analysis"]["scan_count"] == 1
+    assert analysis["dataset_analysis"]["recorded_point_count"] == 40
+    assert analysis["dataset_analysis"]["scene_count"] == 0
+    assert analysis["trees"] == []
+
+
+

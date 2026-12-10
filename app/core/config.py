@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     spatial_output_dir: Path | None = None
     spatial_allowed_storage_roots: str = ""
     spatial_max_upload_size_mb: int = Field(default=5120, ge=1)
-    spatial_visualization_points: int = Field(default=750_000, ge=10_000)
+    spatial_visualization_points: int = Field(default=500_000, ge=10_000)
     spatial_sam_model_path: Path = Path("sam2.1_t.pt")
     spatial_sam_device: str = "cpu"
 

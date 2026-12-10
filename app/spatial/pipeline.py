@@ -66,6 +66,8 @@ def _sha256_file(path: Path) -> str:
 
 
 def _link_or_copy(src: Path, dst: Path) -> None:
+    if src.resolve() == dst.resolve(strict=False):
+        return
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
         dst.unlink()
@@ -231,7 +233,7 @@ def run_dataset_pipeline(
     spatial_root: Path,
     dataset_id: str,
     source_path: Path,
-    max_visualization_points: int = 750_000,
+    max_visualization_points: int = 500_000,
     original_filename: str | None = None,
     expected_sha256: str | None = None,
 ) -> dict[str, Any]:
@@ -412,3 +414,4 @@ def run_dataset_pipeline(
             error=str(exc),
         )
         raise
+

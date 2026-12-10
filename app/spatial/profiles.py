@@ -170,3 +170,4 @@ def unsupported_profile_metadata(source_sha256: str) -> dict[str, Any]:
         "total_tree_records": 0,
         "active_tree_count": 0,
     }
+

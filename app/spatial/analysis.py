@@ -287,3 +287,4 @@ def build_dataset_analysis(
     if persist:
         _write_json(dataset_dir / "analysis" / "analysis-manifest.json", analysis)
     return analysis
+

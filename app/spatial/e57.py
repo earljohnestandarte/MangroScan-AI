@@ -112,6 +112,8 @@ def _extract_images(
     if not e57.root.isDefined("images2D"):
         return [], []
     images = _node(e57.root, "images2D")
+    if images.childCount() == 0:
+        return [], []
     image_dir = output / "cubemaps"
     image_dir.mkdir(parents=True, exist_ok=True)
     cameras: list[dict[str, Any]] = []
@@ -296,16 +298,22 @@ def _process_points(
     _write_binary_ply(asset, xyz, rgb, scan_ids)
     trajectory = np.asarray([scan["translation_m"] for scan in scans])
     axis_ranges = np.ptp(trajectory, axis=0)
-    vertical_axis = int(np.argmin(axis_ranges))
-    upward = np.mean(
-        [
-            _rotation(camera["rotation_wxyz"]) @ CAMERA_FORWARD
-            for camera in cameras
-            if camera["face"] == "u"
-        ],
-        axis=0,
+    vertical_axis = (
+        int(np.argmin(axis_ranges))
+        if len(scans) > 1 and float(np.max(axis_ranges)) > 0
+        else 2
     )
-    vertical_sign = 1 if upward[vertical_axis] >= 0 else -1
+    up_candidates = [
+        _rotation(camera["rotation_wxyz"]) @ CAMERA_FORWARD
+        for camera in cameras
+        if camera["face"] == "u"
+    ]
+    if up_candidates:
+        upward = np.mean(up_candidates, axis=0)
+        vertical_sign = 1 if upward[vertical_axis] >= 0 else -1
+    else:
+        upward = np.array([0.0, 0.0, 1.0])
+        vertical_sign = 1
     return {
         "asset": asset.name,
         "format": "binary_little_endian_ply",
