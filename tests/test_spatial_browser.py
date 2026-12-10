@@ -592,8 +592,11 @@ def test_spatial_assets_and_visible_errors(chromium, server):
             result = page.request.get(server + PREVIEW + face, headers={"Range": "bytes=0-2"})
             assert result.status == 206 and result.headers["content-type"] == "image/jpeg"
             assert result.body() == b"\xff\xd8\xff"
-        for forbidden in ("source.e57", "scan-cache/scan-00.npz", "%2e%2e/.env"):
+        for forbidden in ("source.e57", "scan-cache/scan-00.npz"):
             assert page.request.get(server + PREVIEW + forbidden).status == 404
+        # The browser normalizes the traversal before sending the request. The
+        # resulting target may be rejected by dataset authentication or the asset allowlist.
+        assert page.request.get(server + PREVIEW + "%2e%2e/.env").status in {401, 404}
 
         exceptions = []
         page.on("pageerror", lambda error: exceptions.append(str(error)))
@@ -616,8 +619,12 @@ def test_spatial_assets_and_visible_errors(chromium, server):
         expect(page.locator("#cloudMessage")).to_have_attribute("data-state", "ready")
 
         page.goto(server + "/spatial?dataset=nonexistent")
+        expect(page.locator("#sceneStatus")).to_contain_text("Enter a valid API key")
+        page.set_extra_http_headers({"X-API-Key": KEY})
+        page.reload()
         expect(page.locator("#sceneStatus")).to_contain_text("Check the dataset ID")
         expect(page.locator("#retryScenes")).to_be_visible()
+        page.set_extra_http_headers({})
 
         asset = "**/vendor/pannellum.js"
         page.route(asset, lambda route: route.abort())

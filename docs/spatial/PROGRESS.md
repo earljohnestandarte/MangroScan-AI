@@ -2,6 +2,15 @@
 
 Updated 2026-12-11 (Asia/Makassar).
 
+## 2026-12-11 - Independent end-to-end E57 verification
+
+- An authorized operator uploaded the real Site 001 E57, Laravel queued the dataset, and PostgreSQL
+  persisted the results. A subsequent cold extraction and verified cache hit completed for the same
+  dataset. Chrome rendered the point cloud, selected a tree and opened its measurement controls,
+  and navigated to the next panorama scene. See the [audit](INDEPENDENT_E57_AUDIT.md) for comparisons,
+  regression results and the remaining release gates, and the [handover](E57_INTEGRATION_HANDOVER.md)
+  for startup and reproduction.
+
 ## 2026-12-11 - Independent audit: enforce extraction provenance
 
 - Identified that the old extraction cache accepted matching input metadata and existing files
