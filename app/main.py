@@ -184,7 +184,10 @@ def create_app(
         if not SPATIAL_PREVIEW.fullmatch(asset):
             raise HTTPException(404, "Spatial preview not found")
         root = settings.spatial_dir.resolve()
-        dataset = (root / dataset_id).resolve()
+        try:
+            dataset = application.state.spatial_repository.dataset_path(dataset_id).resolve()
+        except ValueError:
+            raise HTTPException(404, "Spatial preview not found") from None
         path = (dataset / asset).resolve()
         if not dataset.is_relative_to(root) or not path.is_relative_to(dataset):
             raise HTTPException(404, "Spatial preview not found")

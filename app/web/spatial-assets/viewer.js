@@ -674,6 +674,7 @@ async function mutateTree(path, payload, button) {
     selectedTree = saved.lifecycle_status === "removed" ? null : saved;
     await loadTrees();
     await loadTreeInstances();
+    loadDatasetAnalysis();
     cloud?.highlight(selectedTree);
     refreshObservations();
     status(elements.treeStatus, `${selectedTree ? "Saved" : "Removed"} ${saved.tree_id}.`);
@@ -710,6 +711,7 @@ async function saveSpecies(tree, select, button) {
     });
     selectedTree = saved;
     await loadTrees();
+    loadDatasetAnalysis();
     status(elements.treeStatus, `Saved provisional species for ${tree.tree_id}.`);
   } catch (error) {
     console.error("Species assignment failed", error);
@@ -899,6 +901,55 @@ elements.treeForm.onsubmit = event => {
     image_prompt_id: currentPrompt?.prompt_id, allow_ambiguous: elements.ambiguous.checked,
   }, elements.createTree);
 };
+async function loadDatasetAnalysis() {
+  if (!elements.datasetSummary || !elements.datasetSummaryStatus) return;
+  status(elements.datasetSummaryStatus, "Loading dataset analysis…");
+  try {
+    const data = await readJson("/analysis");
+    const summary = data.dataset_analysis || {};
+    const profile = data.profile || {};
+    const stats = summary.aggregate_statistics || {};
+    const speciesList = Array.isArray(summary.species_distribution) ? summary.species_distribution : [];
+    const container = elements.datasetSummary;
+    container.replaceChildren();
+
+    const dl = document.createElement("dl");
+    treeDetail("Profile", profile.matched ? `${profile.profile_name || profile.profile_id} (Predefined simulation)` : "Unsupported dataset (no predefined segmentation)", dl);
+    treeDetail("Scans", `${summary.scan_count ?? 0} stations · ${summary.scene_count ?? 0} panorama scenes`, dl);
+    treeDetail("Points", `${Number(summary.recorded_point_count ?? 0).toLocaleString()} total (${Number(summary.renderable_point_count ?? 0).toLocaleString()} preview)`, dl);
+    if (summary.dimensions_m) {
+      treeDetail("Dimensions", `${summary.dimensions_m.width_x_m} × ${summary.dimensions_m.depth_y_m} × ${summary.dimensions_m.height_z_m} m`, dl);
+    }
+    treeDetail("Trees", `${summary.active_tree_count ?? 0} segmented · ${summary.measured_height_count ?? 0} height · ${summary.measured_diameter_count ?? 0} diameter`, dl);
+    if (stats.height_m?.mean != null) {
+      treeDetail("Mean height", `${stats.height_m.mean} m (range ${stats.height_m.min}–${stats.height_m.max} m)`, dl);
+    }
+    if (stats.trunk_diameter_m?.mean != null) {
+      treeDetail("Mean DBH", `${stats.trunk_diameter_m.mean} m (range ${stats.trunk_diameter_m.min}–${stats.trunk_diameter_m.max} m)`, dl);
+    }
+    if (stats.demo_age_years?.mean != null) {
+      treeDetail("Mean demo age", `≈ ${stats.demo_age_years.mean} yrs (unverified benchmark)`, dl);
+    }
+    if (speciesList.length) {
+      treeDetail("Species mix", speciesList.map(item => `${item.species}: ${item.count}`).join(" · "), dl);
+    }
+    container.append(dl);
+    if (!profile.matched && profile.reason) {
+      const warn = document.createElement("p");
+      warn.className = "status";
+      warn.textContent = profile.reason;
+      container.append(warn);
+    }
+    container.hidden = false;
+    status(elements.datasetSummaryStatus, profile.matched
+      ? "Predefined simulation profile matched by SHA-256 fingerprint."
+      : "Generic E57 point-cloud inspection only (no fabricated segments).");
+  } catch (error) {
+    status(elements.datasetSummaryStatus, error.message, true);
+  }
+}
+
 loadScenes();
 loadTrees();
 loadTreeInstances();
+loadDatasetAnalysis();

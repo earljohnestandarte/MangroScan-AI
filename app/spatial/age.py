@@ -327,9 +327,17 @@ CAN_GIO_REFERENCE_MODEL = {
 growth_model_registry = GrowthModelRegistry([CAN_GIO_REFERENCE_MODEL])
 
 
-def with_presentation_age(dataset_id: str, tree: dict[str, Any]) -> dict[str, Any]:
-    """Attach Site 001's illustrative growth scenario to a read response."""
-    if dataset_id != "site-001" or tree.get("lifecycle_status", "active") != "active":
+def with_presentation_age(
+    dataset_id: str,
+    tree: dict[str, Any],
+    *,
+    profile_id: str | None = None,
+) -> dict[str, Any]:
+    """Attach Site 001's illustrative growth scenario when the dataset or its profile matches."""
+    if (
+        (dataset_id != "site-001" and profile_id != "realsee_site_001_v3")
+        or tree.get("lifecycle_status", "active") != "active"
+    ):
         return tree
 
     measurements = tree.get("measurements", {})

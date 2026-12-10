@@ -1,0 +1,11 @@
+{
+  "profile_id": "realsee_site_001_v3",
+  "profile_name": "Realsee Site 001 Predefined Terrestrial LiDAR Simulation Profile",
+  "expected_sha256": "2c0fd31efecd43adde72dc4d62b7f85e681e8c826bdb44680a7c03d2f2935fff",
+  "expected_size_bytes": 375249920,
+  "segmentation_method": "predefined_simulation_profile",
+  "species_assignment_nature": "provisional_manual_assessment",
+  "age_methodology": "Alam and Siddiqi (2012), Table 2 benchmark rate approximation (illustrative_unverified)",
+  "total_tree_records": 26,
+  "active_tree_count": 24
+}

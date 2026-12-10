@@ -1,0 +1,48 @@
+{
+  "prompt_id": "prompt-b882b8ded37e",
+  "model": "sam2.1_t.pt",
+  "source_image": "cubemaps/scan-07-l.jpg",
+  "scan_index": 7,
+  "face": "l",
+  "positive_points_px": [
+    [
+      1721,
+      736
+    ],
+    [
+      1747,
+      288
+    ],
+    [
+      1575,
+      1110
+    ]
+  ],
+  "negative_points_px": [
+    [
+      1886,
+      1060
+    ],
+    [
+      1430,
+      910
+    ]
+  ],
+  "box_px": [
+    1480,
+    0,
+    1780,
+    1245
+  ],
+  "predicted_iou": 0.9025,
+  "mask_pixel_count": 67022,
+  "projected_full_resolution_point_count": 753,
+  "suggested_seed_m": [
+    1.2157553434371948,
+    1.810646653175354,
+    0.3844989538192749
+  ],
+  "membership_asset": "segmentation-prompts/prompt-b882b8ded37e.npz",
+  "preview_url": "image-prompts/prompt-b882b8ded37e/preview",
+  "status": "operator_review_required"
+}

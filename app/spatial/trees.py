@@ -76,22 +76,57 @@ class SpatialRepository:
         safe = dataset_id.strip()
         if (
             not safe
-            or safe in {".", ".."}
+            or safe in {".", "..", "cache", "datasets"}
             or any(
                 c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
                 for c in safe
             )
         ):
             raise ValueError("Invalid dataset id")
-        return self.root / safe
+        isolated = self.root / "datasets" / safe
+        legacy = self.root / safe
+        if isolated.exists():
+            return isolated
+        if legacy.exists():
+            return legacy
+        return isolated
+
+    def dataset_profile_id(self, dataset_id: str) -> str | None:
+        manifest_path = self.dataset_path(dataset_id) / "dataset-manifest.json"
+        if not manifest_path.is_file():
+            return "realsee_site_001_v3" if dataset_id == "site-001" else None
+        manifest = self._read(manifest_path)
+        profile = manifest.get("profile")
+        if isinstance(profile, dict) and profile.get("matched") and profile.get("profile_id"):
+            return str(profile["profile_id"])
+        source = manifest.get("source") or {}
+        if (
+            str(source.get("sha256", "")).lower()
+            == "2c0fd31efecd43adde72dc4d62b7f85e681e8c826bdb44680a7c03d2f2935fff"
+        ):
+            return "realsee_site_001_v3"
+        return "realsee_site_001_v3" if dataset_id == "site-001" else None
 
     def list_datasets(self) -> list[dict[str, Any]]:
-        found = []
+        found: dict[str, dict[str, Any]] = {}
         if not self.root.exists():
-            return found
-        for manifest in sorted(self.root.glob("*/dataset-manifest.json")):
-            found.append(self._read(manifest))
-        return found
+            return []
+        for pattern in ("*/dataset-manifest.json", "datasets/*/dataset-manifest.json"):
+            for manifest in sorted(self.root.glob(pattern)):
+                parent_name = manifest.parent.name
+                if parent_name in {"cache", "datasets"}:
+                    continue
+                data = self._read(manifest)
+                did = str(data.get("dataset_id") or parent_name)
+                found[did] = data
+        return list(found.values())
+
+    def delete_dataset(self, dataset_id: str) -> None:
+        target = self.dataset_path(dataset_id)
+        if not target.exists():
+            raise FileNotFoundError(dataset_id)
+        import shutil
+        shutil.rmtree(target)
 
     def dataset(self, dataset_id: str) -> dict[str, Any]:
         return self._read(self.dataset_path(dataset_id) / "dataset-manifest.json")
@@ -665,6 +700,7 @@ class SpatialRepository:
                         self.dataset_path(dataset_id) / "trees.json",
                         {"schema_version": "3.0.0", "trees": trees},
                     )
+                    self._refresh_analysis_cache(dataset_id)
                     return tree
         raise KeyError(tree_id)
 
@@ -737,7 +773,16 @@ class SpatialRepository:
             self.dataset_path(dataset_id) / "trees.json",
             {"schema_version": "2.0.0", "trees": trees},
         )
+        self._refresh_analysis_cache(dataset_id)
         return tree
+
+    def _refresh_analysis_cache(self, dataset_id: str) -> None:
+        dataset = self.dataset_path(dataset_id)
+        if not (dataset / "dataset-manifest.json").is_file():
+            return
+        from app.spatial.analysis import build_dataset_analysis
+
+        build_dataset_analysis(dataset, dataset_id, persist=True)
 
     def measure_height(
         self,

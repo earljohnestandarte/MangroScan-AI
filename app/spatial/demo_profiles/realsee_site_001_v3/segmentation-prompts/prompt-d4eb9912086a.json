@@ -1,0 +1,210 @@
+{
+  "number": 9,
+  "source_image": "cubemaps/scan-06-b.jpg",
+  "scan_index": 6,
+  "face": "b",
+  "description": "middle leaning stem",
+  "selection_method": "manually_traced_image_polygon",
+  "polygon_px": [
+    [
+      783.36,
+      0.0
+    ],
+    [
+      860.16,
+      0.0
+    ],
+    [
+      896.0,
+      322.56
+    ],
+    [
+      931.84,
+      604.16
+    ],
+    [
+      962.5600000000001,
+      808.96
+    ],
+    [
+      983.04,
+      1018.88
+    ],
+    [
+      993.28,
+      1233.92
+    ],
+    [
+      1034.24,
+      1423.3600000000001
+    ],
+    [
+      1054.72,
+      1551.3600000000001
+    ],
+    [
+      988.16,
+      1612.8
+    ],
+    [
+      947.2,
+      1448.96
+    ],
+    [
+      921.6,
+      1269.76
+    ],
+    [
+      911.36,
+      1059.84
+    ],
+    [
+      885.76,
+      870.4
+    ],
+    [
+      870.4,
+      655.36
+    ],
+    [
+      834.5600000000001,
+      363.52
+    ]
+  ],
+  "seed_pick_px": [
+    936.96,
+    1152.0
+  ],
+  "seed_point_index": 165109,
+  "suggested_seed_m": [
+    10.374618530273438,
+    7.146042823791504,
+    -0.8200432062149048
+  ],
+  "projected_full_resolution_point_count": 704,
+  "measured_vertical_span_m": 4.188,
+  "diagnostics": {
+    "algorithm": "stem_seeded_horizontal_sections_dbscan_region_growing_v2",
+    "seed_m": [
+      10.374618530273438,
+      7.146042823791504,
+      -0.8200432062149048
+    ],
+    "local_base_elevation_m": -1.2329,
+    "horizontal_section_width_m": 0.22,
+    "cluster_epsilon_m": 0.18,
+    "stem_section_centers": [
+      [
+        10.578533172607422,
+        7.566338539123535
+      ],
+      [
+        9.87341022491455,
+        6.973697662353516
+      ],
+      [
+        10.393599510192871,
+        6.868594169616699
+      ],
+      [
+        9.918221473693848,
+        6.6462931632995605
+      ],
+      [
+        9.789772033691406,
+        7.0079851150512695
+      ],
+      [
+        10.512943267822266,
+        7.61276388168335
+      ],
+      [
+        10.394303321838379,
+        6.742208003997803
+      ],
+      [
+        9.797632217407227,
+        6.763245582580566
+      ],
+      [
+        10.321863174438477,
+        6.503201484680176
+      ],
+      [
+        9.957937240600586,
+        6.844024658203125
+      ],
+      [
+        10.171127319335938,
+        6.494444847106934
+      ],
+      [
+        10.133560180664062,
+        6.938569068908691
+      ],
+      [
+        10.455126762390137,
+        6.623794078826904
+      ],
+      [
+        10.06729507446289,
+        7.389303684234619
+      ],
+      [
+        9.902003288269043,
+        6.937984943389893
+      ],
+      [
+        10.458345413208008,
+        6.808803558349609
+      ],
+      [
+        10.74720287322998,
+        6.997023105621338
+      ],
+      [
+        10.236515998840332,
+        7.844470500946045
+      ],
+      [
+        11.06543254852295,
+        6.856314659118652
+      ],
+      [
+        9.965291976928711,
+        6.916525363922119
+      ],
+      [
+        10.255602836608887,
+        6.836184501647949
+      ],
+      [
+        10.474881172180176,
+        7.9064178466796875
+      ],
+      [
+        9.887825012207031,
+        6.991057872772217
+      ],
+      [
+        10.24003791809082,
+        7.712021827697754
+      ]
+    ],
+    "max_height_m": 14,
+    "crown_radius_m": 0.8,
+    "prop_root_link_radius_m": 0.65,
+    "sam_prompt_geometric_dilation_m": 0.12,
+    "limitations": [
+      "overlapping crowns may require manual removal or an explicit ambiguous assignment",
+      "occluded branches cannot be recovered where the E57 has no returns",
+      "multiple stems are retained only when their cross-sections remain connected to the seed",
+      "uneven terrain is approximated by a local low elevation percentile"
+    ]
+  },
+  "prompt_id": "prompt-d4eb9912086a",
+  "mask_pixel_count": 121279,
+  "membership_asset": "segmentation-prompts/prompt-d4eb9912086a.npz",
+  "preview_url": "image-prompts/prompt-d4eb9912086a/preview",
+  "status": "operator_review_required"
+}

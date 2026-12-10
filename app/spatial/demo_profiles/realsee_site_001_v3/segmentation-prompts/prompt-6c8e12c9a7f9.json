@@ -1,0 +1,130 @@
+{
+  "number": 30,
+  "source_image": "cubemaps/scan-11-f.jpg",
+  "scan_index": 11,
+  "face": "f",
+  "description": "sinuous stem beside path",
+  "selection_method": "manually_traced_image_polygon",
+  "polygon_px": [
+    [
+      742.4,
+      0.0
+    ],
+    [
+      778.24,
+      0.0
+    ],
+    [
+      783.36,
+      256.0
+    ],
+    [
+      762.88,
+      368.64
+    ],
+    [
+      803.84,
+      445.44
+    ],
+    [
+      808.96,
+      522.24
+    ],
+    [
+      773.12,
+      578.5600000000001
+    ],
+    [
+      752.64,
+      675.84
+    ],
+    [
+      711.6800000000001,
+      783.36
+    ],
+    [
+      701.44,
+      890.88
+    ],
+    [
+      696.32,
+      1018.88
+    ],
+    [
+      640.0,
+      1044.48
+    ],
+    [
+      650.24,
+      911.36
+    ],
+    [
+      660.48,
+      798.72
+    ],
+    [
+      706.5600000000001,
+      670.72
+    ],
+    [
+      716.8000000000001,
+      573.44
+    ],
+    [
+      752.64,
+      486.40000000000003
+    ],
+    [
+      727.04,
+      394.24
+    ],
+    [
+      737.28,
+      230.4
+    ]
+  ],
+  "seed_pick_px": [
+    742.4,
+    527.36
+  ],
+  "seed_point_index": 73955,
+  "suggested_seed_m": [
+    2.3278286457061768,
+    5.505585670471191,
+    0.8106333017349243
+  ],
+  "projected_full_resolution_point_count": 125,
+  "measured_vertical_span_m": 0.877,
+  "diagnostics": {
+    "algorithm": "stem_seeded_horizontal_sections_dbscan_region_growing_v2",
+    "seed_m": [
+      2.3278286457061768,
+      5.505585670471191,
+      0.8106333017349243
+    ],
+    "local_base_elevation_m": -2.1746,
+    "horizontal_section_width_m": 0.22,
+    "cluster_epsilon_m": 0.18,
+    "stem_section_centers": [
+      [
+        2.5702784061431885,
+        4.844444751739502
+      ]
+    ],
+    "max_height_m": 14,
+    "crown_radius_m": 1.0,
+    "prop_root_link_radius_m": 0.65,
+    "sam_prompt_geometric_dilation_m": 0.12,
+    "limitations": [
+      "overlapping crowns may require manual removal or an explicit ambiguous assignment",
+      "occluded branches cannot be recovered where the E57 has no returns",
+      "multiple stems are retained only when their cross-sections remain connected to the seed",
+      "uneven terrain is approximated by a local low elevation percentile"
+    ]
+  },
+  "prompt_id": "prompt-6c8e12c9a7f9",
+  "mask_pixel_count": 50988,
+  "membership_asset": "segmentation-prompts/prompt-6c8e12c9a7f9.npz",
+  "preview_url": "image-prompts/prompt-6c8e12c9a7f9/preview",
+  "status": "operator_review_required"
+}

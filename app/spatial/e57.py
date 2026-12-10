@@ -8,6 +8,7 @@ import math
 import os
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -93,9 +94,23 @@ def _pose(container: Any) -> tuple[list[float], list[float]]:
     return q, t
 
 
+def validate_e57_file(source: Path) -> None:
+    if source.suffix.lower() != ".e57" or not source.is_file():
+        raise E57IngestionError("Source must be an existing .e57 file")
+    size = source.stat().st_size
+    if size < 48:
+        raise E57IngestionError("The uploaded E57 file is truncated or empty")
+    with source.open("rb") as handle:
+        header = handle.read(8)
+    if header != b"ASTM-E57":
+        raise E57IngestionError("Invalid E57 header: file does not begin with ASTM-E57 signature")
+
+
 def _extract_images(
     e57: Any, output: Path, scan_by_guid: dict[str, dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if not e57.root.isDefined("images2D"):
+        return [], []
     images = _node(e57.root, "images2D")
     image_dir = output / "cubemaps"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -318,11 +333,15 @@ def _process_points(
 
 
 def ingest(
-    source: Path, output: Path, *, max_visualization_points: int = 750_000, resume: bool = True
+    source: Path,
+    output: Path,
+    *,
+    max_visualization_points: int = 750_000,
+    resume: bool = True,
+    progress_callback: Callable[[str, int, str], None] | None = None,
 ) -> dict[str, Any]:
     source = source.resolve(strict=True)
-    if source.suffix.lower() != ".e57" or not source.is_file():
-        raise E57IngestionError("Source must be an existing .e57 file")
+    validate_e57_file(source)
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     log_path = output / "processing.log"
@@ -331,7 +350,12 @@ def ingest(
     try:
         import pye57
 
+        def notify(stage: str, percent: int, message: str) -> None:
+            if progress_callback is not None:
+                progress_callback(stage, percent, message)
+
         started = _utc()
+        notify("extracting_scans", 20, "Reading E57 scan headers and spatial transforms")
         e57 = pye57.E57(str(source))
         try:
             scans: list[dict[str, Any]] = []
@@ -355,8 +379,12 @@ def ingest(
                         "declared_cartesian_bounds": bounds,
                     }
                 )
+            if not scans:
+                raise E57IngestionError("The E57 file contains zero 3D scans")
             scan_by_guid = {scan["guid"]: scan for scan in scans}
+            notify("generating_panoramas", 40, f"Extracting cubemap panoramas across {len(scans)} scan(s)")
             cameras, scenes = _extract_images(e57, output, scan_by_guid)
+            notify("processing_point_cloud", 60, "Generating point-cloud preview and full-resolution scan caches")
             point_cloud = _process_points(e57, output, scans, cameras, max_visualization_points)
             coordinate_metadata = None
             if e57.root.isDefined("coordinateMetadata"):
@@ -377,8 +405,10 @@ def ingest(
                 "image_dimensions": sorted(
                     {(camera["width"], camera["height"]) for camera in cameras}
                 ),
-                "max_face_orientation_error_deg": max(
-                    camera["orientation_error_deg"] for camera in cameras
+                "max_face_orientation_error_deg": (
+                    max(camera["orientation_error_deg"] for camera in cameras)
+                    if cameras
+                    else None
                 ),
                 "quaternion_order": "w,x,y,z",
                 "linear_unit": (
@@ -392,13 +422,21 @@ def ingest(
                     "confirm representative metric distance against a field measurement",
                 ],
             }
-            source_copy = output / "source.e57"
+            source_dir = output / "source"
+            source_dir.mkdir(parents=True, exist_ok=True)
+            source_copy = source_dir / "source.e57"
             if not source_copy.exists():
                 try:
                     os.link(source, source_copy)
                 except OSError:
-                    # Avoid a second 375 MB copy when hard links are unavailable.
+                    # Avoid duplicating huge files when cross-device/hard links are unavailable.
                     source_copy = source
+            legacy_link = output / "source.e57"
+            if not legacy_link.exists() and source_copy.exists():
+                try:
+                    os.link(source_copy, legacy_link)
+                except OSError:
+                    pass
             dataset = {
                 "schema_version": "1.0.0",
                 "dataset_id": output.name,

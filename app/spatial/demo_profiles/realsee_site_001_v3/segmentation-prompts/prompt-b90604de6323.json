@@ -1,0 +1,154 @@
+{
+  "number": 32,
+  "source_image": "cubemaps/scan-12-r.jpg",
+  "scan_index": 12,
+  "face": "r",
+  "description": "left slender foreground fork",
+  "selection_method": "manually_traced_image_polygon",
+  "polygon_px": [
+    [
+      235.52,
+      0.0
+    ],
+    [
+      276.48,
+      0.0
+    ],
+    [
+      276.48,
+      291.84000000000003
+    ],
+    [
+      296.96,
+      517.12
+    ],
+    [
+      286.72,
+      721.92
+    ],
+    [
+      281.6,
+      916.48
+    ],
+    [
+      276.48,
+      1146.88
+    ],
+    [
+      286.72,
+      1290.24
+    ],
+    [
+      291.84000000000003,
+      1428.48
+    ],
+    [
+      245.76,
+      1443.84
+    ],
+    [
+      230.4,
+      1274.88
+    ],
+    [
+      230.4,
+      1126.4
+    ],
+    [
+      220.16,
+      942.08
+    ],
+    [
+      230.4,
+      742.4
+    ],
+    [
+      245.76,
+      568.32
+    ],
+    [
+      225.28,
+      327.68
+    ]
+  ],
+  "seed_pick_px": [
+    250.88,
+    1095.68
+  ],
+  "seed_point_index": 408484,
+  "suggested_seed_m": [
+    1.0249382257461548,
+    12.044718742370605,
+    -0.7016655802726746
+  ],
+  "projected_full_resolution_point_count": 536,
+  "measured_vertical_span_m": 1.133,
+  "diagnostics": {
+    "algorithm": "stem_seeded_horizontal_sections_dbscan_region_growing_v2",
+    "seed_m": [
+      1.0249382257461548,
+      12.044718742370605,
+      -0.7016655802726746
+    ],
+    "local_base_elevation_m": -1.6992,
+    "horizontal_section_width_m": 0.22,
+    "cluster_epsilon_m": 0.18,
+    "stem_section_centers": [
+      [
+        1.029173731803894,
+        11.963211059570312
+      ],
+      [
+        1.0310930013656616,
+        12.022871017456055
+      ],
+      [
+        1.2139239311218262,
+        11.623481750488281
+      ],
+      [
+        1.2254042625427246,
+        11.589156150817871
+      ],
+      [
+        1.101889967918396,
+        11.958878517150879
+      ],
+      [
+        0.8347434997558594,
+        11.43817138671875
+      ],
+      [
+        1.1812629699707031,
+        11.98493766784668
+      ],
+      [
+        1.0758405923843384,
+        11.583462715148926
+      ],
+      [
+        1.0120797157287598,
+        11.956676483154297
+      ],
+      [
+        0.9516490697860718,
+        12.040746688842773
+      ]
+    ],
+    "max_height_m": 14,
+    "crown_radius_m": 0.65,
+    "prop_root_link_radius_m": 0.65,
+    "sam_prompt_geometric_dilation_m": 0.12,
+    "limitations": [
+      "overlapping crowns may require manual removal or an explicit ambiguous assignment",
+      "occluded branches cannot be recovered where the E57 has no returns",
+      "multiple stems are retained only when their cross-sections remain connected to the seed",
+      "uneven terrain is approximated by a local low elevation percentile"
+    ]
+  },
+  "prompt_id": "prompt-b90604de6323",
+  "mask_pixel_count": 75656,
+  "membership_asset": "segmentation-prompts/prompt-b90604de6323.npz",
+  "preview_url": "image-prompts/prompt-b90604de6323/preview",
+  "status": "operator_review_required"
+}

@@ -1,0 +1,230 @@
+{
+  "number": 21,
+  "source_image": "cubemaps/scan-05-b.jpg",
+  "scan_index": 5,
+  "face": "b",
+  "description": "near trunk and exposed roots",
+  "selection_method": "manually_traced_image_polygon",
+  "polygon_px": [
+    [
+      885.76,
+      0.0
+    ],
+    [
+      1075.2,
+      0.0
+    ],
+    [
+      1080.32,
+      281.6
+    ],
+    [
+      1075.2,
+      578.5600000000001
+    ],
+    [
+      1090.56,
+      885.76
+    ],
+    [
+      1131.52,
+      1157.1200000000001
+    ],
+    [
+      1126.4,
+      1423.3600000000001
+    ],
+    [
+      1152.0,
+      1689.6000000000001
+    ],
+    [
+      1228.8,
+      1863.68
+    ],
+    [
+      1341.44,
+      2037.76
+    ],
+    [
+      1249.28,
+      2048.0
+    ],
+    [
+      1141.76,
+      1914.88
+    ],
+    [
+      1070.08,
+      1807.3600000000001
+    ],
+    [
+      1049.6,
+      1960.96
+    ],
+    [
+      1085.44,
+      2048.0
+    ],
+    [
+      1013.76,
+      2048.0
+    ],
+    [
+      962.5600000000001,
+      1899.52
+    ],
+    [
+      890.88,
+      2042.88
+    ],
+    [
+      829.44,
+      2042.88
+    ],
+    [
+      906.24,
+      1863.68
+    ],
+    [
+      926.72,
+      1684.48
+    ],
+    [
+      931.84,
+      1443.84
+    ],
+    [
+      921.6,
+      1198.08
+    ],
+    [
+      916.48,
+      921.6
+    ],
+    [
+      931.84,
+      573.44
+    ],
+    [
+      906.24,
+      327.68
+    ]
+  ],
+  "seed_pick_px": [
+    1024.0,
+    972.8000000000001
+  ],
+  "seed_point_index": 255886,
+  "suggested_seed_m": [
+    5.562958240509033,
+    3.2313058376312256,
+    -0.4945547878742218
+  ],
+  "projected_full_resolution_point_count": 2120,
+  "measured_vertical_span_m": 3.378,
+  "diagnostics": {
+    "algorithm": "stem_seeded_horizontal_sections_dbscan_region_growing_v2",
+    "seed_m": [
+      5.562958240509033,
+      3.2313058376312256,
+      -0.4945547878742218
+    ],
+    "local_base_elevation_m": -1.9817,
+    "horizontal_section_width_m": 0.22,
+    "cluster_epsilon_m": 0.18,
+    "stem_section_centers": [
+      [
+        5.3097920417785645,
+        2.938615560531616
+      ],
+      [
+        5.760639190673828,
+        3.583392858505249
+      ],
+      [
+        5.456517219543457,
+        2.483064651489258
+      ],
+      [
+        5.594135284423828,
+        3.1140074729919434
+      ],
+      [
+        5.372534275054932,
+        2.427814245223999
+      ],
+      [
+        5.366558074951172,
+        3.1628127098083496
+      ],
+      [
+        6.193525314331055,
+        3.680983543395996
+      ],
+      [
+        5.2355475425720215,
+        3.005347728729248
+      ],
+      [
+        6.351040840148926,
+        3.7040979862213135
+      ],
+      [
+        5.514910697937012,
+        3.1652333736419678
+      ],
+      [
+        5.658152103424072,
+        3.3066086769104004
+      ],
+      [
+        5.435680866241455,
+        2.9012837409973145
+      ],
+      [
+        5.457172870635986,
+        2.9044690132141113
+      ],
+      [
+        5.5084028244018555,
+        3.327707290649414
+      ],
+      [
+        5.812473773956299,
+        3.6580135822296143
+      ],
+      [
+        5.517337322235107,
+        3.357422113418579
+      ],
+      [
+        5.413301944732666,
+        2.8980190753936768
+      ],
+      [
+        5.536980628967285,
+        3.4035534858703613
+      ],
+      [
+        5.336865425109863,
+        2.913564920425415
+      ]
+    ],
+    "max_height_m": 14,
+    "crown_radius_m": 1.5,
+    "prop_root_link_radius_m": 0.65,
+    "sam_prompt_geometric_dilation_m": 0.12,
+    "limitations": [
+      "overlapping crowns may require manual removal or an explicit ambiguous assignment",
+      "occluded branches cannot be recovered where the E57 has no returns",
+      "multiple stems are retained only when their cross-sections remain connected to the seed",
+      "uneven terrain is approximated by a local low elevation percentile"
+    ]
+  },
+  "prompt_id": "prompt-79a50bea57a5",
+  "mask_pixel_count": 406051,
+  "membership_asset": "segmentation-prompts/prompt-79a50bea57a5.npz",
+  "preview_url": "image-prompts/prompt-79a50bea57a5/preview",
+  "status": "operator_review_required"
+}

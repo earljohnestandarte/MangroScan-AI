@@ -1,18 +1,32 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.security.api_key import require_api_key
 from app.spatial.age import growth_model_registry, with_presentation_age
+from app.spatial.analysis import build_dataset_analysis
 from app.spatial.association import scene_observations
-from app.spatial.e57 import ingest
+from app.spatial.e57 import E57IngestionError, validate_e57_file
+from app.spatial.pipeline import read_status, run_dataset_pipeline, update_status
 from app.spatial.sam_prompt import Sam2PromptService
 from app.spatial.trees import SpatialRepository
 
@@ -23,6 +37,15 @@ class RegisterDataset(BaseModel):
     dataset_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")
     source_path: str
     max_visualization_points: int = Field(default=750_000, ge=10_000, le=5_000_000)
+    original_filename: str | None = Field(default=None, max_length=255)
+    expected_sha256: str | None = Field(default=None, pattern=r"^[A-Fa-f0-9]{64}$")
+    auto_process: bool = True
+
+
+class ProcessDatasetRequest(BaseModel):
+    max_visualization_points: int = Field(default=750_000, ge=10_000, le=5_000_000)
+    expected_sha256: str | None = Field(default=None, pattern=r"^[A-Fa-f0-9]{64}$")
+    force: bool = False
 
 
 class TreeSelection(BaseModel):
@@ -136,24 +159,42 @@ def sam_service(request: Request) -> Sam2PromptService:
 
 
 def _processing_path(root: Path, dataset_id: str) -> Path:
-    return root / dataset_id / "processing-status.json"
+    return root / "datasets" / dataset_id / "manifests" / "processing-status.json"
 
 
-def _write_status(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+def _allowed_source_roots(request: Request) -> list[Path]:
+    settings = request.app.state.settings
+    roots = [settings.spatial_dataset_root.resolve()]
+    extra = getattr(settings, "spatial_allowed_storage_roots", "")
+    for item in str(extra).split(","):
+        cleaned = item.strip()
+        if cleaned:
+            candidate = Path(cleaned)
+            if candidate.exists():
+                roots.append(candidate.resolve())
+    return roots
 
 
-def _run_ingestion(source: Path, output: Path, maximum: int) -> None:
-    status = output / "processing-status.json"
-    _write_status(status, {"status": "running", "source": str(source)})
+def _run_ingestion(
+    spatial_root: Path,
+    dataset_id: str,
+    source: Path,
+    maximum: int,
+    original_filename: str | None = None,
+    expected_sha256: str | None = None,
+) -> None:
     try:
-        result = ingest(source, output, max_visualization_points=maximum)
-        _write_status(status, {"status": "completed", "result": result})
-    except Exception as exc:
-        _write_status(status, {"status": "failed", "error": str(exc)})
+        run_dataset_pipeline(
+            spatial_root=spatial_root,
+            dataset_id=dataset_id,
+            source_path=source,
+            max_visualization_points=maximum,
+            original_filename=original_filename,
+            expected_sha256=expected_sha256,
+        )
+    except Exception:
+        # Failure status and message are persisted inside run_dataset_pipeline.
+        pass
 
 
 @router.get("/datasets")
@@ -167,32 +208,276 @@ async def register_dataset(
     background: BackgroundTasks,
     request: Request,
 ) -> dict[str, Any]:
-    settings = request.app.state.settings
-    root = settings.spatial_dataset_root.resolve(strict=True)
-    source = Path(body.source_path)
-    if not source.is_absolute():
-        source = root / source
-    source = source.resolve(strict=True)
+    allowed_roots = _allowed_source_roots(request)
+    raw_source = Path(body.source_path)
+    source = raw_source if raw_source.is_absolute() else (allowed_roots[0] / raw_source)
+    try:
+        source = source.resolve(strict=True)
+    except FileNotFoundError:
+        raise HTTPException(404, "The E57 source file was not found") from None
     if source.suffix.lower() != ".e57" or not source.is_file():
         raise HTTPException(415, "Only existing E57 files may be registered")
-    if not source.is_relative_to(root):
-        raise HTTPException(403, "The E57 source must be inside SPATIAL_DATASET_ROOT")
-    output = repository(request).dataset_path(body.dataset_id)
+    if not any(source.is_relative_to(root) for root in allowed_roots):
+        raise HTTPException(
+            403,
+            "The E57 source must be inside SPATIAL_DATASET_ROOT or SPATIAL_ALLOWED_STORAGE_ROOTS",
+        )
+    repo = repository(request)
+    output = repo.dataset_path(body.dataset_id)
     if (output / "dataset-manifest.json").exists():
         raise HTTPException(409, "Dataset is already ingested")
-    background.add_task(_run_ingestion, source, output, body.max_visualization_points)
-    return {"dataset_id": body.dataset_id, "status": "queued"}
+    source_dir = output / "source"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    staged = source_dir / "source.e57"
+    if not staged.exists():
+        try:
+            os.link(source, staged)
+        except OSError:
+            shutil.copy2(source, staged)
+    update_status(
+        output,
+        dataset_id=body.dataset_id,
+        status="queued" if body.auto_process else "uploaded",
+        stage="queued" if body.auto_process else "uploaded",
+        message=(
+            "E57 source registered and queued for spatial pipeline execution"
+            if body.auto_process
+            else "E57 source uploaded and awaiting processing"
+        ),
+        extra={
+            "original_filename": body.original_filename or source.name,
+            "max_visualization_points": body.max_visualization_points,
+        },
+    )
+    if body.auto_process:
+        background.add_task(
+            _run_ingestion,
+            request.app.state.settings.spatial_dir,
+            body.dataset_id,
+            staged,
+            body.max_visualization_points,
+            body.original_filename or source.name,
+            body.expected_sha256,
+        )
+    return {
+        "dataset_id": body.dataset_id,
+        "status": "queued" if body.auto_process else "uploaded",
+    }
+
+
+@router.post("/datasets/upload", dependencies=[Depends(require_api_key)], status_code=202)
+async def upload_dataset(
+    background: BackgroundTasks,
+    request: Request,
+    dataset_id: str = Form(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"),
+    file: UploadFile = File(...),
+    max_visualization_points: int = Form(default=750_000, ge=10_000, le=5_000_000),
+    expected_sha256: str | None = Form(default=None),
+    auto_process: bool = Form(default=True),
+) -> dict[str, Any]:
+    settings = request.app.state.settings
+    filename = Path(file.filename or "dataset.e57").name
+    if Path(filename).suffix.lower() != ".e57":
+        raise HTTPException(415, "Only .e57 lidar archives are supported")
+
+    repo = repository(request)
+    output = repo.dataset_path(dataset_id)
+    if (output / "dataset-manifest.json").exists():
+        raise HTTPException(409, "Dataset is already ingested")
+
+    source_dir = output / "source"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    staged = source_dir / "source.e57"
+    tmp_path = source_dir / ".source.e57.uploading"
+    max_bytes = int(getattr(settings, "spatial_max_upload_size_mb", 5120)) * 1024 * 1024
+
+    digest = hashlib.sha256()
+    written = 0
+    try:
+        with tmp_path.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(413, "Uploaded E57 file exceeds spatial size limit")
+                digest.update(chunk)
+                out.write(chunk)
+        os.replace(tmp_path, staged)
+        validate_e57_file(staged)
+    except HTTPException:
+        tmp_path.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        raise
+    except E57IngestionError as exc:
+        tmp_path.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        raise HTTPException(422, str(exc)) from exc
+
+    sha256 = digest.hexdigest()
+    if expected_sha256 and sha256.lower() != expected_sha256.strip().lower():
+        staged.unlink(missing_ok=True)
+        raise HTTPException(422, "Uploaded E57 file checksum does not match expected_sha256")
+
+    status_value = "queued" if auto_process else "uploaded"
+    update_status(
+        output,
+        dataset_id=dataset_id,
+        status=status_value,
+        stage=status_value,
+        message=(
+            "E57 source uploaded and queued for processing"
+            if auto_process
+            else "E57 source uploaded"
+        ),
+        extra={
+            "original_filename": filename,
+            "size_bytes": written,
+            "fingerprint_sha256": sha256,
+            "max_visualization_points": max_visualization_points,
+        },
+    )
+    if auto_process:
+        background.add_task(
+            _run_ingestion,
+            settings.spatial_dir,
+            dataset_id,
+            staged,
+            max_visualization_points,
+            filename,
+            sha256,
+        )
+    return {
+        "dataset_id": dataset_id,
+        "status": status_value,
+        "sha256": sha256,
+        "size_bytes": written,
+        "original_filename": filename,
+    }
+
+
+@router.post("/datasets/{dataset_id}/process", dependencies=[Depends(require_api_key)], status_code=202)
+async def process_dataset(
+    dataset_id: str,
+    background: BackgroundTasks,
+    request: Request,
+    body: ProcessDatasetRequest | None = None,
+) -> dict[str, Any]:
+    repo = repository(request)
+    try:
+        output = repo.dataset_path(dataset_id)
+    except ValueError:
+        raise HTTPException(404, "Dataset was not found") from None
+
+    source = output / "source" / "source.e57"
+    if not source.is_file():
+        legacy = output / "source.e57"
+        if legacy.is_file():
+            source = legacy
+        else:
+            raise HTTPException(404, "Dataset E57 source file was not found")
+
+    current = read_status(output)
+    force = body.force if body else False
+    if current and current.get("status") not in {"uploaded", "failed", "ready"} and not force:
+        return {"dataset_id": dataset_id, "status": current.get("status")}
+    if (output / "dataset-manifest.json").is_file() and not force:
+        return {"dataset_id": dataset_id, "status": "ready"}
+
+    max_points = body.max_visualization_points if body else int(
+        (current or {}).get("max_visualization_points", 750_000)
+    )
+    expected_sha256 = body.expected_sha256 if body else None
+    original_filename = (current or {}).get("original_filename") or source.name
+    update_status(
+        output,
+        dataset_id=dataset_id,
+        status="queued",
+        stage="queued",
+        message="Spatial processing queued",
+        extra={"error": None, "max_visualization_points": max_points},
+    )
+    background.add_task(
+        _run_ingestion,
+        request.app.state.settings.spatial_dir,
+        dataset_id,
+        source,
+        max_points,
+        original_filename,
+        expected_sha256,
+    )
+    return {"dataset_id": dataset_id, "status": "queued"}
+
+
+@router.delete("/datasets/{dataset_id}", dependencies=[Depends(require_api_key)], status_code=204)
+async def delete_dataset(dataset_id: str, request: Request) -> Response:
+    if dataset_id == "site-001":
+        raise HTTPException(403, "Built-in baseline dataset cannot be deleted")
+    try:
+        repository(request).delete_dataset(dataset_id)
+        return Response(status_code=204)
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset was not found") from None
+    except ValueError:
+        raise HTTPException(404, "Dataset was not found") from None
 
 
 @router.get("/datasets/{dataset_id}/status")
 async def dataset_status(dataset_id: str, request: Request) -> dict[str, Any]:
-    path = _processing_path(request.app.state.settings.spatial_dir, dataset_id)
-    if not path.exists():
-        manifest = repository(request).dataset_path(dataset_id) / "dataset-manifest.json"
-        if manifest.exists():
-            return {"status": "completed"}
+    try:
+        output = repository(request).dataset_path(dataset_id)
+    except ValueError:
+        raise HTTPException(404, "Dataset was not found") from None
+    current = read_status(output)
+    if current is None:
         raise HTTPException(404, "Dataset was not found")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return current
+
+
+@router.get("/datasets/{dataset_id}/manifest")
+async def dataset_manifest_bundle(dataset_id: str, request: Request) -> dict[str, Any]:
+    repo = repository(request)
+    try:
+        dataset = repo.dataset(dataset_id)
+        validation_report = repo.manifest(dataset_id, "validation-report.json")
+        point_cloud_manifest = repo.manifest(dataset_id, "point-cloud-manifest.json")
+        scene_manifest = repo.manifest(dataset_id, "scene-manifest.json")
+        scan_manifest = repo.manifest(dataset_id, "scan-manifest.json")
+        status_doc = read_status(repo.dataset_path(dataset_id))
+        return {
+            "dataset": dataset,
+            "processing_status": status_doc,
+            "validation": validation_report,
+            "point_cloud": point_cloud_manifest,
+            "scans": scan_manifest.get("scans", []),
+            "scenes": scene_manifest.get("scenes", []),
+        }
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Dataset manifest was not found") from None
+
+
+@router.get("/datasets/{dataset_id}/analysis")
+async def dataset_analysis(dataset_id: str, request: Request) -> dict[str, Any]:
+    repo = repository(request)
+    try:
+        repo.dataset(dataset_id)
+        dataset_dir = repo.dataset_path(dataset_id)
+        cached = dataset_dir / "analysis" / "analysis-manifest.json"
+        if cached.is_file():
+            data = json.loads(cached.read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and data.get("dataset_id") == dataset_id
+                and "dataset_analysis" in data
+                and "profile" in data
+            ):
+                return data
+        return build_dataset_analysis(
+            dataset_dir,
+            dataset_id,
+            point_cloud_manifest=repo.manifest(dataset_id, "point-cloud-manifest.json"),
+            persist=True,
+        )
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, "Dataset analysis was not found") from None
 
 
 @router.get("/datasets/{dataset_id}")
@@ -247,8 +532,10 @@ async def trees(
     descending: bool = False,
 ) -> dict[str, Any]:
     try:
-        repository(request).dataset(dataset_id)
-        records = repository(request).trees(dataset_id)
+        repo = repository(request)
+        repo.dataset(dataset_id)
+        profile_id = repo.dataset_profile_id(dataset_id)
+        records = repo.trees(dataset_id)
         if species:
             wanted = species.casefold()
             records = [
@@ -274,7 +561,7 @@ async def trees(
         }[sort_by]
         return {
             "trees": [
-                with_presentation_age(dataset_id, tree)
+                with_presentation_age(dataset_id, tree, profile_id=profile_id)
                 for tree in sorted(records, key=key, reverse=descending)
             ],
         }
@@ -338,13 +625,15 @@ async def image_prompt_preview(dataset_id: str, prompt_id: str, request: Request
 @router.get("/datasets/{dataset_id}/export")
 async def export_tree_data(dataset_id: str, request: Request) -> dict[str, Any]:
     try:
-        dataset = repository(request).dataset(dataset_id)
+        repo = repository(request)
+        dataset = repo.dataset(dataset_id)
+        profile_id = repo.dataset_profile_id(dataset_id)
         return {
             "schema_version": "3.0.0",
             "dataset": dataset,
             "trees": [
-                with_presentation_age(dataset_id, tree)
-                for tree in repository(request).trees(dataset_id)
+                with_presentation_age(dataset_id, tree, profile_id=profile_id)
+                for tree in repo.trees(dataset_id)
             ],
         }
     except (FileNotFoundError, ValueError):
@@ -393,7 +682,12 @@ async def create_segmented_tree(
 @router.get("/datasets/{dataset_id}/trees/{tree_id}")
 async def get_tree(dataset_id: str, tree_id: str, request: Request) -> dict[str, Any]:
     try:
-        return with_presentation_age(dataset_id, repository(request).tree(dataset_id, tree_id))
+        repo = repository(request)
+        return with_presentation_age(
+            dataset_id,
+            repo.tree(dataset_id, tree_id),
+            profile_id=repo.dataset_profile_id(dataset_id),
+        )
     except (KeyError, FileNotFoundError, ValueError):
         raise HTTPException(404, "Tree was not found") from None
 
