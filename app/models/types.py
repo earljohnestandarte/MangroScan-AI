@@ -23,6 +23,20 @@ class Detection:
 
 
 @dataclass(frozen=True, slots=True)
+class VideoDetectionOptions:
+    confidence: float
+    nms_iou: float
+    class_agnostic: bool = False
+    min_box_pixels: int = 2
+
+
+@dataclass(frozen=True, slots=True)
+class FrameDetections:
+    detections: list[Detection]
+    raw_prediction_count: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class SpeciesPrediction:
     name: str
     confidence: float

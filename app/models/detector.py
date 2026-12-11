@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from app.models.types import BoundingBox, Detection
+from app.models.types import BoundingBox, Detection, FrameDetections, VideoDetectionOptions
 
 
 class OnnxTreeDetector:
@@ -43,6 +43,11 @@ class OnnxTreeDetector:
         self.metadata = metadata.custom_metadata_map
         self.names = self._parse_names(self.metadata.get("names", ""))
         self.version = self.metadata.get("version", "unknown")
+        try:
+            args = ast.literal_eval(self.metadata.get("args") or "{}")
+        except (SyntaxError, ValueError):
+            args = {}
+        self.embedded_nms = isinstance(args, dict) and args.get("nms") is True
         if warmup:
             dummy = np.zeros(
                 (1, 3, self.input_height, self.input_width), dtype=np.float32
@@ -67,9 +72,14 @@ class OnnxTreeDetector:
         raise ValueError("Unsupported detector class metadata")
 
     def detect(self, image: np.ndarray) -> list[Detection]:
+        return self.detect_frame(image).detections
+
+    def detect_frame(
+        self, image: np.ndarray, options: VideoDetectionOptions | None = None,
+    ) -> FrameDetections:
         tensor, ratio, pad_x, pad_y = self._preprocess(image)
         raw = self.session.run([self.output.name], {self.input.name: tensor})[0]
-        return self._postprocess(raw, image.shape[:2], ratio, pad_x, pad_y)
+        return self._postprocess(raw, image.shape[:2], ratio, pad_x, pad_y, options)
 
     def _preprocess(self, image: np.ndarray) -> tuple[np.ndarray, float, float, float]:
         source_height, source_width = image.shape[:2]
@@ -97,37 +107,49 @@ class OnnxTreeDetector:
         ratio: float,
         pad_x: float,
         pad_y: float,
-    ) -> list[Detection]:
+        options: VideoDetectionOptions | None = None,
+    ) -> FrameDetections:
+        video_options = options is not None
+        options = options or VideoDetectionOptions(self.confidence_threshold, self.iou_threshold, min_box_pixels=1)
         predictions = np.squeeze(raw, axis=0)
         if predictions.ndim != 2:
             raise ValueError(f"Unexpected detector output shape: {raw.shape}")
-        if predictions.shape[0] < predictions.shape[1]:
+        if not self.embedded_nms and predictions.shape[0] == 4 + len(self.names):
             predictions = predictions.T
-        if predictions.shape[1] < 5:
-            raise ValueError(f"Detector output has no class scores: {raw.shape}")
+        raw_count = None if self.embedded_nms else len(predictions)
+        if self.embedded_nms:
+            if predictions.shape[1] != 6:
+                raise ValueError(f"Expected final ONNX xyxy/score/class rows, received {raw.shape}")
+            boxes = predictions[:, :4].copy()
+            confidences, class_ids = predictions[:, 4], predictions[:, 5]
+        else:
+            if predictions.shape[1] != 4 + len(self.names):
+                raise ValueError(f"Unexpected detector class scores: {raw.shape}")
+            class_scores = predictions[:, 4:]
+            class_ids = np.argmax(class_scores, axis=1)
+            confidences = class_scores[np.arange(len(class_scores)), class_ids]
+            xywh = predictions[:, :4]
+            boxes = np.concatenate((xywh[:, :2] - xywh[:, 2:] / 2, xywh[:, :2] + xywh[:, 2:] / 2), axis=1)
 
-        class_scores = predictions[:, 4:]
-        class_ids = np.argmax(class_scores, axis=1)
-        confidences = class_scores[np.arange(len(class_scores)), class_ids]
-        keep = confidences >= self.confidence_threshold
-        if not np.any(keep):
-            return []
-
-        xywh = predictions[keep, :4]
+        keep = (confidences >= options.confidence) & np.isfinite(predictions).all(axis=1)
+        boxes = boxes[keep]
         confidences = confidences[keep]
         class_ids = class_ids[keep]
-        boxes = np.empty_like(xywh)
-        boxes[:, 0] = xywh[:, 0] - xywh[:, 2] / 2
-        boxes[:, 1] = xywh[:, 1] - xywh[:, 3] / 2
-        boxes[:, 2] = xywh[:, 0] + xywh[:, 2] / 2
-        boxes[:, 3] = xywh[:, 1] + xywh[:, 3] / 2
         boxes[:, [0, 2]] = (boxes[:, [0, 2]] - pad_x) / ratio
         boxes[:, [1, 3]] = (boxes[:, [1, 3]] - pad_y) / ratio
         source_height, source_width = source_shape
         boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, source_width)
         boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, source_height)
 
-        selected = self._class_aware_nms(boxes, confidences, class_ids)
+        valid = np.all(boxes[:, 2:] - boxes[:, :2] >= options.min_box_pixels, axis=1)
+        boxes, confidences, class_ids = boxes[valid], confidences[valid], class_ids[valid]
+        selected = (
+            np.argsort(-confidences, kind="stable")
+            if self.embedded_nms else self._class_aware_nms(
+                boxes, confidences, np.zeros_like(class_ids) if options.class_agnostic else class_ids,
+                iou_threshold=options.nms_iou,
+            )
+        )
         detections: list[Detection] = []
         for index in selected:
             x1, y1, x2, y2 = boxes[index]
@@ -140,23 +162,31 @@ class OnnxTreeDetector:
             if bbox.x2 <= bbox.x1 or bbox.y2 <= bbox.y1:
                 continue
             class_id = int(class_ids[index])
+            class_name = self.names.get(class_id, str(class_id))
             detections.append(
                 Detection(
                     bbox=bbox,
                     confidence=round(float(confidences[index]), 6),
                     class_id=class_id,
-                    class_name=self.names.get(class_id, str(class_id)),
+                    class_name=class_name,
+                    bbox_normalized=(
+                        bbox.x1 / source_width, bbox.y1 / source_height,
+                        bbox.x2 / source_width, bbox.y2 / source_height,
+                    ) if video_options else None,
+                    is_non_mangrove=_is_non_mangrove(class_name),
                 )
             )
-        return detections
+        return FrameDetections(detections, raw_count)
 
     def _class_aware_nms(
-        self, boxes: np.ndarray, scores: np.ndarray, class_ids: np.ndarray
+        self, boxes: np.ndarray, scores: np.ndarray, class_ids: np.ndarray,
+        *, iou_threshold: float | None = None,
     ) -> list[int]:
+        threshold = self.iou_threshold if iou_threshold is None else iou_threshold
         selected: list[int] = []
         for class_id in np.unique(class_ids):
             indices = np.flatnonzero(class_ids == class_id)
-            order = indices[np.argsort(scores[indices])[::-1]]
+            order = indices[np.argsort(-scores[indices], kind="stable")]
             while order.size:
                 current = int(order[0])
                 selected.append(current)
@@ -185,7 +215,7 @@ class OnnxTreeDetector:
                     out=np.zeros_like(intersection),
                     where=union > 0,
                 )
-                order = remaining[iou <= self.iou_threshold]
+                order = remaining[iou <= threshold]
         return sorted(selected, key=lambda index: float(scores[index]), reverse=True)
 
     @property
@@ -299,6 +329,11 @@ class TorchTreeDetector:
         return tuple(points)
 
     def detect(self, image: np.ndarray) -> list[Detection]:
+        return self.detect_frame(image).detections
+
+    def detect_frame(
+        self, image: np.ndarray, options: VideoDetectionOptions | None = None,
+    ) -> FrameDetections:
         import torch
 
         source_height, source_width = image.shape[:2]
@@ -307,15 +342,16 @@ class TorchTreeDetector:
             np.random.seed(self.seed)
             results = self._model.predict(
                 source=image,
-                conf=self.confidence_threshold,
-                iou=self.iou_threshold,
+                conf=options.confidence if options else self.confidence_threshold,
+                iou=options.nms_iou if options else self.iou_threshold,
+                agnostic_nms=options.class_agnostic if options else False,
                 device=self.device,
                 seed=self.seed,
                 deterministic=True,
                 verbose=False,
             )
         if not results or results[0].boxes is None or len(results[0].boxes) == 0:
-            return []
+            return FrameDetections([], None)
 
         boxes = results[0].boxes
         xyxy = boxes.xyxy.cpu().numpy()
@@ -325,20 +361,22 @@ class TorchTreeDetector:
         mask_polygons = list(getattr(masks, "xy", []) or []) if masks is not None else []
 
         detections: list[Detection] = []
+        minimum = options.min_box_pixels if options else 1
         for i in range(len(xyxy)):
             x1, y1, x2, y2 = xyxy[i]
+            if not np.isfinite([x1, y1, x2, y2, confidences[i]]).all():
+                continue
             bbox = BoundingBox(
                 x1=max(0, int(np.floor(x1))),
                 y1=max(0, int(np.floor(y1))),
                 x2=min(source_width, int(np.ceil(x2))),
                 y2=min(source_height, int(np.ceil(y2))),
             )
-            if bbox.x2 <= bbox.x1 or bbox.y2 <= bbox.y1:
+            if bbox.x2 - bbox.x1 < minimum or bbox.y2 - bbox.y1 < minimum:
                 continue
             cid = int(class_ids[i])
             cname = self.names.get(cid, "mangrove_canopy")
-            lowered = cname.lower()
-            is_non_mangrove = "non mangrove" in lowered or "non-mangrove" in lowered
+            is_non_mangrove = _is_non_mangrove(cname)
             conf_value = min(1.0, max(0.0, round(float(confidences[i]), 6)))
             polygon: tuple[tuple[float, float], ...] = ()
             if i < len(mask_polygons):
@@ -364,7 +402,11 @@ class TorchTreeDetector:
                     is_non_mangrove=is_non_mangrove,
                 )
             )
-        return detections
+        return FrameDetections(detections, None)
+
+
+def _is_non_mangrove(name: str) -> bool:
+    return "non mangrove" in name.lower().replace("-", " ").replace("_", " ")
 
 
 def create_tree_detector(

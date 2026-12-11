@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from app.models.detector import OnnxTreeDetector
+from app.models.types import VideoDetectionOptions
 
 
 def test_class_aware_nms_suppresses_overlapping_boxes() -> None:
@@ -23,6 +24,31 @@ def test_nms_keeps_overlapping_boxes_from_different_classes() -> None:
     scores = np.array([0.9, 0.8], dtype=np.float32)
     classes = np.array([0, 1], dtype=np.int64)
     assert detector._class_aware_nms(boxes, scores, classes) == [0, 1]
+
+
+def test_video_postprocessing_retains_low_confidence_and_skips_invalid_boxes() -> None:
+    detector = object.__new__(OnnxTreeDetector)
+    detector.embedded_nms = False
+    detector.names = {0: "Mangrove_Trunk"}
+    raw = np.array([[
+        [15, 15, 8, 8, 0.90], [15, 15, 8, 8, 0.65],
+        [50, 50, 6, 6, 0.14], [60, 60, 1, 1, 0.99],
+        [np.nan, 70, 6, 6, 0.92],
+    ]], dtype=np.float32).transpose(0, 2, 1)
+    result = detector._postprocess(raw, (100, 100), 1, 0, 0, VideoDetectionOptions(0.1, 0.5))
+    assert result.raw_prediction_count == 5
+    assert [item.confidence for item in result.detections] == [0.9, 0.14]
+    assert result.detections[0].bbox_normalized == (0.11, 0.11, 0.19, 0.19)
+
+
+def test_final_onnx_rows_do_not_run_external_nms() -> None:
+    detector = object.__new__(OnnxTreeDetector)
+    detector.embedded_nms = True
+    detector.names = {0: "Mangrove_Trunk"}
+    raw = np.array([[[5, 5, 15, 15, 0.9, 0], [5, 5, 15, 15, 0.8, 0]]], dtype=np.float32)
+    result = detector._postprocess(raw, (100, 100), 1, 0, 0, VideoDetectionOptions(0.2, 0.5))
+    assert result.raw_prediction_count is None
+    assert len(result.detections) == 2
 
 
 def test_torch_tree_detector_loads_and_detects_deterministically() -> None:
