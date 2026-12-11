@@ -40,7 +40,7 @@ async def detect_image(
     "/video",
     response_model=DetectionVideoResponse,
     responses=ERROR_RESPONSES,
-    summary="Detect and count mangrove trees frame-by-frame",
+    summary="Detect trees and estimate unique video-local identities",
 )
 async def detect_video(
     request: Request,

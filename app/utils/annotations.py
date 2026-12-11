@@ -54,6 +54,7 @@ def draw_detection_annotations(
     detections: list[Detection],
     header: str,
     frame_number: int | None = None,
+    labels: list[tuple[str, int]] | None = None,
 ) -> np.ndarray:
     output = image.copy()
     mask_layer = output.copy()
@@ -62,8 +63,8 @@ def draw_detection_annotations(
     scale = max(0.45, min(width, height) / 1200)
     thickness = max(1, round(scale * 2))
 
-    for detection in detections:
-        color = species_color(detection.class_id)
+    for index, detection in enumerate(detections):
+        color = species_color(labels[index][1] if labels is not None else detection.class_id)
         if len(detection.segmentation_polygon) >= 3:
             pts = np.array(detection.segmentation_polygon, dtype=np.int32).reshape((-1, 1, 2))
             cv2.fillPoly(mask_layer, [pts], color)
@@ -73,14 +74,14 @@ def draw_detection_annotations(
     if has_masks:
         cv2.addWeighted(mask_layer, 0.25, output, 0.75, 0, output)
 
-    for detection in detections:
+    for index, detection in enumerate(detections):
         box = detection.bbox
-        color = species_color(detection.class_id)
+        color = species_color(labels[index][1] if labels is not None else detection.class_id)
         cv2.rectangle(output, (box.x1, box.y1), (box.x2, box.y2), color, thickness)
         display_name = detection.class_name.replace("_", " ").strip() or "Mangrove"
         draw_label(
             output,
-            f"{display_name} {detection.confidence:.2f}",
+            labels[index][0] if labels is not None else f"{display_name} {detection.confidence:.2f}",
             box.x1,
             box.y1,
             color,

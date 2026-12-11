@@ -40,7 +40,7 @@ async def analyze_image(
     "/video",
     response_model=VideoPredictionResponse,
     responses=ERROR_RESPONSES,
-    summary="Detect, count, and classify mangroves frame-by-frame",
+    summary="Track and estimate unique mangrove trees in a video",
 )
 async def analyze_video(
     request: Request,

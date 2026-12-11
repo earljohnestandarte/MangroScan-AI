@@ -74,26 +74,78 @@ class ImagePredictionResponse(BaseModel):
     annotated_image: str
 
 
+class VideoAnalysisDetection(DetectionResponse):
+    track_id: int | None = None
+    canonical_track_id: int | None = None
+
+
+class VideoFrameDetection(TreeDetectionResponse):
+    track_id: int | None = None
+    canonical_track_id: int | None = None
+
+
 class FrameStatistics(BaseModel):
     frame_number: int
     timestamp_seconds: float
     tree_count: int
     species_summary: dict[str, int]
-    detections: list[DetectionResponse] = Field(default_factory=list)
+    detections: list[VideoAnalysisDetection] = Field(default_factory=list)
 
 
-class VideoPredictionResponse(BaseModel):
+class VideoIdentityResponse(BaseModel):
+    track_id: int
+    canonical_track_id: int | None
+    reconciliation_status: Literal["accepted", "merged", "rejected", "unresolved"]
+    state: Literal["terminated"] = "terminated"
+    first_frame: int
+    last_frame: int
+    first_timestamp_seconds: float
+    last_timestamp_seconds: float
+    supporting_detections: int
+    recoveries: int
+    confidence_min: float
+    confidence_mean: float
+    confidence_max: float
+    bbox_samples: list[dict[str, Any]]
+
+
+class VideoTreeResponse(TreeDetectionResponse):
+    track_id: int
+    member_track_ids: list[int]
+    frame_number: int
+    timestamp_seconds: float
+    species: SpeciesResponse
+    species_evidence: list[dict[str, Any]]
+    representative_jpeg_base64: str | None = None
+
+
+class TrackedVideoResponse(BaseModel):
     success: Literal[True] = True
     request_id: str
     processing_time_ms: float
     source_frames: int
     frames_processed: int
     frame_interval: int
+    frame_width: int
+    frame_height: int
     trees_detected: int
+    unique_tree_count: int
+    raw_prediction_count: int | None
+    post_nms_detection_count: int
+    total_track_identities: int
+    confirmed_track_count: int
+    rejected_track_count: int
+    merged_track_count: int
     average_detections_per_processed_frame: float
     species_summary: dict[str, int]
-    per_frame_statistics: list[FrameStatistics]
+    trees: list[VideoTreeResponse]
+    track_identities: list[VideoIdentityResponse]
+    tracking: dict[str, Any]
     annotated_video: str
+
+
+class VideoPredictionResponse(TrackedVideoResponse):
+    per_frame_statistics: list[FrameStatistics]
 
 
 class DetectionImageResponse(BaseModel):
@@ -111,20 +163,11 @@ class DetectionFrameStatistics(BaseModel):
     frame_number: int
     timestamp_seconds: float
     tree_count: int
-    detections: list[TreeDetectionResponse]
+    detections: list[VideoFrameDetection]
 
 
-class DetectionVideoResponse(BaseModel):
-    success: Literal[True] = True
-    request_id: str
-    processing_time_ms: float
-    source_frames: int
-    frames_processed: int
-    frame_interval: int
-    trees_detected: int
-    average_detections_per_processed_frame: float
+class DetectionVideoResponse(TrackedVideoResponse):
     per_frame_statistics: list[DetectionFrameStatistics]
-    annotated_video: str
 
 
 class ClassificationPredictionResponse(BaseModel):

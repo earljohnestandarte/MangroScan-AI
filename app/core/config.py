@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +59,27 @@ class Settings(BaseSettings):
     image_timeout_seconds: float = Field(default=60.0, gt=0)
     video_timeout_seconds: float = Field(default=600.0, gt=0)
     video_frame_interval: int = Field(default=1, ge=1)
+    video_tracker: Literal["botsort", "bytetrack"] = "botsort"
+    video_detection_confidence: float = Field(default=0.10, ge=0.01, le=1.0)
+    video_nms_iou: float = Field(default=0.65, gt=0.0, le=1.0)
+    video_nms_class_agnostic: bool = False
+    video_min_box_pixels: int = Field(default=4, ge=1)
+    video_track_high_confidence: float = Field(default=0.25, gt=0.0, le=1.0)
+    video_track_low_confidence: float = Field(default=0.10, gt=0.0, le=1.0)
+    video_track_new_confidence: float = Field(default=0.30, gt=0.0, le=1.0)
+    video_track_match_threshold: float = Field(default=0.80, gt=0.0, lt=1.0)
+    video_track_retention_seconds: float = Field(default=0.8, gt=0.0, le=30.0)
+    video_track_min_observations: int = Field(default=3, ge=2)
+    video_track_min_seconds: float = Field(default=0.06, ge=0.0)
+    video_track_min_support_ratio: float = Field(default=0.5, gt=0.0, le=1.0)
+    video_track_min_mean_confidence: float = Field(default=0.25, gt=0.0, le=1.0)
+    video_track_motion: Literal["sparseOptFlow", "none"] = "sparseOptFlow"
+    video_track_reid: Literal["disabled"] = "disabled"
+    video_track_reconcile: bool = True
+    video_track_reconcile_gap_seconds: float = Field(default=1.5, gt=0.0, le=30.0)
+    video_track_reconcile_iou: float = Field(default=0.72, gt=0.0, le=1.0)
+    video_track_reconcile_max_appearance_distance: float = Field(default=0.22, ge=0.0, lt=1.0)
+    video_track_classifier_crops_validated: bool = False
     video_output_codec: str = "mp4v"
     video_output_max_width: int = Field(default=1280, ge=320)
     video_output_max_fps: float = Field(default=30.0, ge=1.0)
@@ -66,6 +87,15 @@ class Settings(BaseSettings):
 
     cors_origins: str = ""
     trust_proxy_headers: bool = False
+
+    @model_validator(mode="after")
+    def validate_video_thresholds(self) -> Settings:
+        if not (
+            self.video_detection_confidence <= self.video_track_low_confidence
+            < self.video_track_high_confidence <= self.video_track_new_confidence
+        ):
+            raise ValueError("Video candidate, low, high, and new confidence thresholds must be ordered")
+        return self
 
     @field_validator("video_output_codec")
     @classmethod

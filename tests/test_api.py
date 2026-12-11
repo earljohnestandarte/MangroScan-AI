@@ -25,6 +25,11 @@ class FakeDetector:
     providers = []
     names = {0: "Mangrove_Trunk"}
 
+    def detect_frame(self, image, options):
+        from app.models.types import FrameDetections
+
+        return FrameDetections(self.detect(image), None)
+
     def detect(self, image: np.ndarray) -> list[Detection]:
         height, width = image.shape[:2]
         x2 = min(20, width)
@@ -103,6 +108,8 @@ def make_client(
         model_warmup=False,
         video_frame_interval=frame_interval,
         video_output_codec="mp4v",
+        video_track_min_observations=2,
+        video_track_classifier_crops_validated=True,
     )
     store = MemoryStore()
     app = create_app(
@@ -128,8 +135,9 @@ def encoded_video(tmp_path: Path) -> bytes:
         str(source), cv2.VideoWriter_fourcc(*"MJPG"), 5.0, (48, 32)
     )
     assert writer.isOpened()
-    for value in (30, 100, 200):
-        writer.write(np.full((32, 48, 3), value, dtype=np.uint8))
+    background = np.tile(np.linspace(50, 160, 48, dtype=np.uint8), (32, 1))
+    for offset in (0, 2, 4):
+        writer.write(cv2.cvtColor(background + offset, cv2.COLOR_GRAY2BGR))
     writer.release()
     return source.read_bytes()
 
@@ -305,7 +313,11 @@ def test_video_pipeline_honors_frame_interval(tmp_path: Path) -> None:
         body = response.json()
         assert body["source_frames"] == 3
         assert body["frames_processed"] == 2
-        assert body["trees_detected"] == 2
+        assert body["trees_detected"] == body["unique_tree_count"] == 1
+        assert body["post_nms_detection_count"] == 2
+        assert body["species_summary"] == {"Avicennia alba": 1}
+        assert body["trees"][0]["representative_jpeg_base64"]
+        assert {frame["detections"][0]["canonical_track_id"] for frame in body["per_frame_statistics"]} == {1}
         assert len(body["per_frame_statistics"]) == 2
         assert client.get(body["annotated_video"]).status_code == 200
     assert store.items[-1]["frame_interval"] == 2
@@ -371,7 +383,8 @@ def test_versioned_video_capabilities_are_independent(tmp_path: Path) -> None:
 
     assert detection.status_code == 200, detection.text
     assert detection.json()["frames_processed"] == 2
-    assert detection.json()["trees_detected"] == 2
+    assert detection.json()["trees_detected"] == 1
+    assert detection.json()["species_summary"] == {"Unknown": 1}
     assert detection_output_status == 200
     assert classification.status_code == 200, classification.text
     assert classification.json()["frames_processed"] == 2

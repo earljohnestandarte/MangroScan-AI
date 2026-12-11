@@ -11,10 +11,9 @@ import numpy as np
 from app.core.config import Settings
 from app.core.errors import ModelUnavailableError
 from app.models.manager import ModelManager
-from app.models.types import Detection
+from app.models.types import Detection, FrameDetections, VideoDetectionOptions
 from app.schemas.responses import (
     BoundingBoxResponse,
-    DetectionFrameStatistics,
     DetectionImageResponse,
     DetectionVideoResponse,
     TreeDetectionResponse,
@@ -25,8 +24,8 @@ from app.services.base import (
     elapsed_ms,
     raise_expected,
 )
-from app.services.video import AnnotatedVideo
-from app.utils.annotations import draw_detection_annotations, draw_label
+from app.services.tracked_video import process_tracked_video
+from app.utils.annotations import draw_detection_annotations
 from app.utils.media import decode_image, write_image_atomic
 
 logger = logging.getLogger(__name__)
@@ -120,112 +119,23 @@ class DetectionService:
             )
             raise_expected(exc, "Image detection failed")
 
+    def detect_video_frame(
+        self, image: np.ndarray, options: VideoDetectionOptions,
+    ) -> FrameDetections:
+        detector = self.models.detector
+        if detector is None:
+            raise ModelUnavailableError("The detection model is unavailable; check service logs")
+        return detector.detect_frame(image, options)
+
     def process_video(
         self, path: Path, original_filename: str, request_id: str
     ) -> DetectionVideoResponse:
-        started = time.perf_counter()
-        timestamp = datetime.now(UTC)
-        output_name = self._output_name("detection-video", timestamp, ".mp4")
-        output_path = self.settings.videos_dir / output_name
-        try:
-            deadline = started + self.settings.video_timeout_seconds
-            interval = self.settings.video_frame_interval
-            processed_frames = 0
-            total_detections = 0
-            per_frame: list[DetectionFrameStatistics] = []
-            with AnnotatedVideo(
-                path,
-                output_path,
-                self.settings.video_output_codec,
-                self.settings.video_output_max_width,
-                self.settings.video_output_max_fps,
-            ) as video:
-                for frame_number, frame in video.frames():
-                    check_deadline(deadline, "Video detection timed out")
-                    if (frame_number - 1) % interval == 0:
-                        detections = self.detect(frame)
-                        processed_frames += 1
-                        total_detections += len(detections)
-                        per_frame.append(
-                            DetectionFrameStatistics(
-                                frame_number=frame_number,
-                                timestamp_seconds=round((frame_number - 1) / video.fps, 3),
-                                tree_count=len(detections),
-                                detections=self.response_detections(detections),
-                            )
-                        )
-                        annotated = draw_detection_annotations(
-                            frame,
-                            detections,
-                            header=f"Running detections: {total_detections}",
-                            frame_number=frame_number,
-                        )
-                    else:
-                        annotated = frame.copy()
-                        draw_label(
-                            annotated,
-                            f"Running detections: {total_detections} | Frame {frame_number}",
-                            8,
-                            28,
-                            (25, 25, 25),
-                            0.55,
-                            anchor_above=False,
-                        )
-                    video.write(annotated)
-                    check_deadline(deadline, "Video detection timed out")
-                source_frames = video.source_frames
-                video.commit()
-
-            duration = elapsed_ms(started)
-            response = DetectionVideoResponse(
-                request_id=request_id,
-                processing_time_ms=duration,
-                source_frames=source_frames,
-                frames_processed=processed_frames,
-                frame_interval=interval,
-                trees_detected=total_detections,
-                average_detections_per_processed_frame=round(
-                    total_detections / processed_frames if processed_frames else 0.0, 3
-                ),
-                per_frame_statistics=per_frame,
-                annotated_video=f"/outputs/videos/{output_name}",
-            )
-            self.recorder.success(
-                started_at=timestamp,
-                request_id=request_id,
-                capability="detection",
-                media_type="video",
-                filename=original_filename,
-                processing_time_ms=duration,
-                tree_count=total_detections,
-                output_path=response.annotated_video,
-                extra={
-                    "source_frames": source_frames,
-                    "frames_processed": processed_frames,
-                    "frame_interval": interval,
-                },
-            )
-            logger.info(
-                "Video detection completed",
-                extra={
-                    "media_filename": original_filename,
-                    "processing_time_ms": duration,
-                    "tree_count": total_detections,
-                },
-            )
-            return response
-        except Exception as exc:
-            output_path.unlink(missing_ok=True)
-            self.recorder.failure(
-                started_at=timestamp,
-                request_id=request_id,
-                capability="detection",
-                media_type="video",
-                filename=original_filename,
-                processing_time_ms=elapsed_ms(started),
-                error=exc,
-            )
-            raise_expected(exc, "Video detection failed")
+        result = process_tracked_video(
+            path=path, filename=original_filename, request_id=request_id,
+            settings=self.settings, detect=self.detect_video_frame, recorder=self.recorder, combined=False,
+        )
+        assert isinstance(result, DetectionVideoResponse)
+        return result
 
     @staticmethod
     def response_detections(
