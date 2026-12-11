@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -140,6 +140,17 @@ def encoded_video(tmp_path: Path) -> bytes:
         writer.write(cv2.cvtColor(background + offset, cv2.COLOR_GRAY2BGR))
     writer.release()
     return source.read_bytes()
+
+
+def test_annotated_video_preserves_all_frames_at_fractional_source_fps(tmp_path: Path) -> None:
+    video = AnnotatedVideo(tmp_path / "source.mp4", tmp_path / "annotated.mp4", "mp4v")
+    video.fps = video.output_fps = 30000 / 1001
+    video.output_width = video.output_height = 4
+    video.writer = Mock()
+    frame = np.zeros((4, 4, 3), dtype=np.uint8)
+    for _ in range(624):
+        video.write(frame)
+    assert video.writer.write.call_count == 624
 
 
 def test_annotated_video_caps_resolution_and_frame_rate(tmp_path: Path) -> None:

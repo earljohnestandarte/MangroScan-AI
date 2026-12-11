@@ -113,7 +113,7 @@ class AnnotatedVideo(VideoReader):
         if self.writer is None:
             raise RuntimeError("AnnotatedVideo must be opened before writing")
         self.input_frames_seen += 1
-        expected_output_frames = int(self.input_frames_seen * self.output_fps / self.fps)
+        expected_output_frames = int(self.input_frames_seen * (self.output_fps / self.fps))
         if expected_output_frames <= self.output_frames_written:
             return
         if frame.shape[1] != self.output_width or frame.shape[0] != self.output_height:

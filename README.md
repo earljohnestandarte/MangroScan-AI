@@ -102,8 +102,11 @@ Output media is exposed under the unguessable returned paths in `/outputs/images
 `/outputs/videos/`. Audit metadata is never exposed as static content and is written to
 `outputs/logs/inference-results.jsonl`.
 
-`trees_detected` for videos is the sum of detections across processed frames. It is not a unique
-cross-frame tree count because this service intentionally does not infer tracking identities.
+Video detection and analysis return `unique_tree_count` and its compatibility alias `trees_detected`.
+Both represent estimated unique trees within the uploaded video. `trees` contains one record per
+accepted canonical identity. `per_frame_statistics` and `post_nms_detection_count` describe frame
+detections for diagnostics. Video classification continues to return predictions per sampled frame.
+See [video tracking architecture, settings, and benchmark](docs/VIDEO_TRACKING.md).
 Set `VIDEO_FRAME_INTERVAL` above 1 to sample inference frames. Annotated delivery videos are capped
 by `VIDEO_OUTPUT_MAX_WIDTH` and `VIDEO_OUTPUT_MAX_FPS` so they remain practical to persist and view;
 inference coordinates and statistics continue to use the original source frames.

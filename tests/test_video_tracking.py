@@ -49,6 +49,26 @@ def test_bytetrack_candidate_recovery_keeps_a_low_confidence_observation() -> No
     assert video.tracks[1].observations == 4
 
 
+@pytest.mark.parametrize("algorithm", ["bytetrack", "botsort"])
+def test_sequential_trees_count_separately_even_when_only_one_is_visible(algorithm: str) -> None:
+    settings = Settings(video_tracker=algorithm)
+    video = VideoTrackingSession(settings, fps=10)
+    frame = backdrop()
+    for step in range(1, 23):
+        boxes = [detection(20)] if step <= 5 else [detection(130)] if step >= 18 else []
+        video.update(frame, step, (step - 1) / 10, boxes)
+    assert len(video.finish().groups) == 2
+
+
+def test_all_empty_video_frames_produce_no_identities() -> None:
+    video = VideoTrackingSession(Settings(), fps=10)
+    frame = backdrop()
+    for step in range(1, 10):
+        assert not video.update(frame, step, (step - 1) / 10, [])
+    assert not video.finish().groups
+    assert not video.tracks
+
+
 def test_reconciliation_is_conservative_and_retention_uses_processed_fps() -> None:
     settings = Settings(video_frame_interval=3, video_track_retention_seconds=0.2,
                         video_track_min_seconds=0.1, video_track_reconcile_gap_seconds=1.5)

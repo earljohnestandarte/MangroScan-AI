@@ -438,7 +438,7 @@ print(result["tree_count"], result["species_summary"])</code></pre>
   -F "file=@survey.mp4"</code></pre>
         </div>
         <div class="callout warning"><strong>Direct video classification expects one tree</strong><p><code>/api/v1/classification/video</code> classifies each sampled full frame. Use combined analysis when a frame can contain multiple trees.</p></div>
-        <div class="callout"><strong>What “trees detected” means for video</strong><p><code>trees_detected</code> is the sum of detections across processed frames. It is not a unique cross-frame count because the service does not assign tracking identities.</p></div>
+        <div class="callout"><strong>Estimated unique trees in a video</strong><p><code>unique_tree_count</code> and <code>trees_detected</code> count accepted tree identities across the uploaded video. The <code>trees</code> array lists those identities. Frame detections are available separately for diagnostics.</p></div>
         <p>Use <code>VIDEO_FRAME_INTERVAL</code> to sample every nth frame. All source frames stay in the output video, but only sampled frames contribute to detections and statistics.</p>
       </section>
 
